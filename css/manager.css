@@ -403,3 +403,15 @@ table.cat td:nth-child(2){min-width:130px}
 
 /* secondary text on accent-filled backgrounds: grey on green was unreadable, inherit the dark ink instead */
 .seg button.on .muted,.btn.p .muted,.cs-day.on .muted{color:inherit;opacity:.8}
+
+/* горячие клавиши */
+.hk-bar{display:flex;flex-direction:column;gap:16px}
+.hk-t b{font-size:18px;margin-right:8px}
+.hk-a{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.hkgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:16px;align-items:start}
+.hkg{padding:18px 20px}
+.hkh{display:flex;align-items:center;gap:8px;padding-bottom:14px;margin-bottom:14px;border-bottom:1px solid var(--line)}
+.hkh>div:first-child{flex:1;min-width:0}
+.hkts{display:flex;flex-direction:column;gap:10px}
+.hkt{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:12px 14px;border:1px solid var(--line-hi);border-radius:var(--r-md);background:var(--panel);font-weight:600}
+.hkt.off{border-style:dashed;color:var(--tx-2)}

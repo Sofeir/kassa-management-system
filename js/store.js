@@ -132,7 +132,20 @@ function seedData() {
   ] }];
   const resched = []; // переоценка по расписанию: см. «Справочник» → «Переоценка»
 
-  return { v: 3, orgs: [{ id: 'o1', name: 'Столовая-Урал' }, { id: 'o2', name: 'Урал-Сервис' }], nodes, cat, items, over, combos, resched, profiles, users, log, templates, secOk: {} };
+  // режимы горячих клавиш: у режима свои группы кнопок, в группе блюда из справочника
+  const hk = [
+    { id: 'hk1', scope: 'o1', name: 'Основной', groups: [
+      { id: 'hg1', name: 'Первые блюда', items: ['c1', 'c2'] }, { id: 'hg2', name: 'Вторые блюда', items: ['c3'] },
+      { id: 'hg3', name: 'Гарниры', items: ['c4', 'c5'] }, { id: 'hg4', name: 'Салаты', items: ['c6'] },
+      { id: 'hg5', name: 'Напитки', items: ['c7', 'c8'] }, { id: 'hg6', name: 'Хлеб', items: ['c9'] }] },
+    { id: 'hk2', scope: 'o1', name: 'Завтрак', groups: [
+      { id: 'hg7', name: 'К чаю', items: ['c9', 'c6'] }, { id: 'hg8', name: 'Напитки', items: ['c7', 'c8'] }] },
+    { id: 'hk3', scope: 'o1', name: 'Обед', groups: [
+      { id: 'hg9', name: 'Первые блюда', items: ['c1', 'c2'] }, { id: 'hg10', name: 'Вторые блюда с гарниром', items: ['c3', 'c4', 'c5'] },
+      { id: 'hg11', name: 'Напитки', items: ['c7', 'c8'] }] },
+  ];
+
+  return { v: 3, orgs: [{ id: 'o1', name: 'Столовая-Урал' }, { id: 'o2', name: 'Урал-Сервис' }], nodes, cat, items, over, combos, hk, resched, profiles, users, log, templates, secOk: {} };
 }
 
 function load() {
@@ -149,6 +162,7 @@ function load() {
   if (!D || D.v !== 3) { D = seedData(); save(); }
   if (!D.combos) D.combos = [];
   if (!D.resched) D.resched = [];
+  if (!D.hk) D.hk = seedData().hk;
 }
 function save() { try { localStorage.setItem(STORE_KEY, JSON.stringify(D)); } catch (_) {} }
 function resetData() { D = seedData(); save(); }
@@ -212,6 +226,8 @@ function effectiveMenu(scopeId, skipOverAt) {
 const COMBO_RULES = [['exact', 'ровно'], ['min', 'не меньше'], ['max', 'не больше']];
 const ruleText = g => `${(COMBO_RULES.find(r => r[0] === g.rule) || COMBO_RULES[0])[1]} ${g.n}`;
 const combosFor = scopeId => { const ch = chain(hallOf(scopeId)); return D.combos.filter(c => ch.includes(c.scope)).sort((a, b) => ch.indexOf(a.scope) - ch.indexOf(b.scope) || a.name.localeCompare(b.name, 'ru')); };
+/* режимы горячих клавиш наследуются сверху вниз; первый в списке включается при входе кассира */
+const hkFor = scopeId => { const ch = chain(hallOf(scopeId)); return D.hk.filter(m => ch.includes(m.scope)); };
 function overAt(scope, item) { return D.over.find(o => o.scope === scope && o.item === item); }
 function setOver(scope, item, patch) {
   let o = overAt(scope, item);

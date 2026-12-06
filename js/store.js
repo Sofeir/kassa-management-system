@@ -66,15 +66,24 @@ function seedData() {
   hall('h_cafe', 'o2', 'u_ek', 'Кафе');
   kassa('k11', 'o2', 'h_cafe', 1, 4, '2027-07-07');
 
-  const items = [
-    ['i1', 'o1', 'Борщ', 'Первые блюда', 110], ['i2', 'o1', 'Суп-лапша', 'Первые блюда', 95],
-    ['i3', 'o1', 'Котлета домашняя', 'Вторые блюда', 90], ['i4', 'o1', 'Гречка', 'Гарниры', 45],
-    ['i5', 'o1', 'Картофельное пюре', 'Гарниры', 50], ['i6', 'o1', 'Салат «Витаминный»', 'Салаты', 70],
-    ['i7', 'o1', 'Компот', 'Напитки', 30], ['i8', 'o1', 'Чай', 'Напитки', 20], ['i9', 'o1', 'Хлеб', 'Прочее', 8],
-    ['i10', 'u_ser', 'Пирожок с капустой', 'Выпечка', 40], ['i11', 'u_ser', 'Булочка', 'Выпечка', 30],
-    ['i12', 'h_buf', 'Кофе', 'Напитки', 60],
-    ['i13', 'o2', 'Салат «Цезарь»', 'Салаты', 290], ['i14', 'o2', 'Паста карбонара', 'Вторые блюда', 380],
-  ].map(([id, scope, name, section, price]) => ({ id, scope, name, section, price }));
+  // справочник: у каждой позиции меню есть карточка в справочнике своей организации
+  const cat = [], items = [];
+  const dish = (id, org, name, price, extra = {}) => { const c = { id: 'c' + id, org, type: 'dish', name, print: '', unit: 'порция', vat: 'Без НДС', price, barcodes: [], photo: '', ...extra }; cat.push(c); return c; };
+  const onMenu = (id, scope, section) => items.push({ id: 'i' + id, scope, cat: 'c' + id, coef: 1, section, price: null });
+  [[1, 'o1', 'Борщ', 110, 'Первые блюда'], [2, 'o1', 'Суп-лапша', 95, 'Первые блюда'], [3, 'o1', 'Котлета домашняя', 90, 'Вторые блюда'],
+    [4, 'o1', 'Гречка', 45, 'Гарниры'], [5, 'o1', 'Картофельное пюре', 50, 'Гарниры'], [6, 'o1', 'Салат «Витаминный»', 70, 'Салаты'],
+    [7, 'o1', 'Компот', 30, 'Напитки'], [8, 'o1', 'Чай', 20, 'Напитки'], [9, 'o1', 'Хлеб', 8, 'Прочее', { barcodes: ['4600000000019'] }],
+    [10, 'u_ser', 'Пирожок с капустой', 40, 'Выпечка'], [11, 'u_ser', 'Булочка', 30, 'Выпечка'], [12, 'h_buf', 'Кофе', 60, 'Напитки'],
+    [13, 'o2', 'Салат «Цезарь»', 290, 'Салаты'], [14, 'o2', 'Паста карбонара', 380, 'Вторые блюда'],
+  ].forEach(([id, scope, name, price, section, extra]) => {
+    const org = scope === 'o2' ? 'o2' : 'o1';
+    dish(id, org, name, price, extra); onMenu(id, scope, section);
+  });
+  const stuff = (id, org, type, name, unit, price, extra = {}) => cat.push({ id, org, type, name, print: '', unit, vat: '20%', price, barcodes: [], photo: '', ...extra });
+  stuff('cp1', 'o1', 'product', 'Картофель', 'кг', 45); stuff('cp2', 'o1', 'product', 'Говядина', 'кг', 520);
+  stuff('cp3', 'o1', 'product', 'Мука пшеничная', 'кг', 60, { barcodes: ['4607000000011'] });
+  stuff('cp4', 'o1', 'product', 'Водка 0,5 л', 'л', 800, { print: 'Водка «Урал» 0,5 л', barcodes: ['4607000000028', '4607000000035'] });
+  stuff('cs1', 'o1', 'semi', 'Тесто дрожжевое', 'кг', 90);
 
   const over = [
     { scope: 'h_buf', item: 'i8', price: 25 },
@@ -114,16 +123,45 @@ function seedData() {
   nodes.find(n => n.id === 'k1').tpl = 't1';
   nodes.find(n => n.id === 'k2').tpl = 't2';
 
-  return { v: 2, orgs: [{ id: 'o1', name: 'Столовая-Урал' }, { id: 'o2', name: 'Урал-Сервис' }], nodes, items, over, profiles, users, log, templates, secOk: {} };
+  // комплекс: группы блюд из справочника, правило выбора в каждой (ровно N / не меньше / не больше) и одна цена на весь комплекс
+  const combos = [{ id: 'cb1', scope: 'o1', name: 'Бизнес-ланч', price: 250, groups: [
+    { id: 'g1', name: 'Салат', rule: 'exact', n: 1, cats: ['c6'] },
+    { id: 'g2', name: 'Первое', rule: 'exact', n: 1, cats: ['c1', 'c2'] },
+    { id: 'g3', name: 'Второе с гарниром', rule: 'min', n: 1, cats: ['c3', 'c4', 'c5'] },
+    { id: 'g4', name: 'Напиток', rule: 'max', n: 1, cats: ['c7', 'c8'] },
+  ] }];
+  const resched = []; // переоценка по расписанию: см. «Справочник» → «Переоценка»
+
+  return { v: 3, orgs: [{ id: 'o1', name: 'Столовая-Урал' }, { id: 'o2', name: 'Урал-Сервис' }], nodes, cat, items, over, combos, resched, profiles, users, log, templates, secOk: {} };
 }
 
 function load() {
   try { D = JSON.parse(localStorage.getItem(STORE_KEY)); } catch (_) { D = null; }
-  if (!D || D.v !== 2) { D = seedData(); save(); }
+  if (D && D.v === 2) { // позиции меню получили карточки в справочнике: создаём их из старых названий и цен
+    D.cat = [];
+    for (const it of D.items) {
+      const org = isOrg(it.scope) ? it.scope : (nodeById(it.scope) || {}).org;
+      const c = { id: uid('c'), org, type: 'dish', name: it.name, print: '', unit: 'порция', vat: 'Без НДС', price: it.price, barcodes: [], photo: '' };
+      D.cat.push(c); Object.assign(it, { cat: c.id, coef: 1, price: null }); delete it.name;
+    }
+    D.v = 3; save();
+  }
+  if (!D || D.v !== 3) { D = seedData(); save(); }
+  if (!D.combos) D.combos = [];
+  if (!D.resched) D.resched = [];
 }
 function save() { try { localStorage.setItem(STORE_KEY, JSON.stringify(D)); } catch (_) {} }
 function resetData() { D = seedData(); save(); }
 const uid = p => p + Math.random().toString(36).slice(2, 8);
+
+/* ---------- справочник: продукты, полуфабрикаты, блюда ---------- */
+const CAT_TYPES = [['dish', 'Блюдо'], ['semi', 'Полуфабрикат'], ['product', 'Продукт']];
+const CAT_UNITS = ['порция', 'шт', 'г', 'кг', 'мл', 'л'];
+const CAT_VAT = ['Без НДС', '0%', '10%', '20%'];
+const catById = id => D.cat.find(c => c.id === id);
+const itemName = it => (catById(it.cat) || { name: '—' }).name;
+// цена в меню: своя, если задана, иначе цена справочника за единицу × коэффициент (100 г из литра = 0,1)
+const itemPrice = it => it.price != null ? it.price : Math.round(((catById(it.cat) || { price: 0 }).price) * (it.coef || 1) * 100) / 100;
 
 /* ---------- дерево ---------- */
 const isOrg = id => D.orgs.some(o => o.id === id);
@@ -158,7 +196,7 @@ function effectiveMenu(scopeId, skipOverAt) {
   const map = new Map();
   for (const sc of chain(scope)) {
     for (const it of D.items.filter(i => i.scope === sc)) {
-      map.set(it.id, { item: it, price: it.price, from: sc, priceFrom: sc, hidden: false, hiddenFrom: null });
+      map.set(it.id, { item: it, price: itemPrice(it), from: sc, priceFrom: sc, hidden: false, hiddenFrom: null });
     }
     if (sc === skipOverAt) continue;
     for (const o of D.over.filter(o => o.scope === sc)) {
@@ -168,8 +206,12 @@ function effectiveMenu(scopeId, skipOverAt) {
       if (o.hidden != null) { r.hidden = o.hidden; r.hiddenFrom = o.hidden ? sc : null; }
     }
   }
-  return [...map.values()].sort((a, b) => SECTIONS.indexOf(a.item.section) - SECTIONS.indexOf(b.item.section) || a.item.name.localeCompare(b.item.name, 'ru'));
+  return [...map.values()].sort((a, b) => SECTIONS.indexOf(a.item.section) - SECTIONS.indexOf(b.item.section) || itemName(a.item).localeCompare(itemName(b.item), 'ru'));
 }
+/* комплексы наследуются сверху вниз так же, как меню */
+const COMBO_RULES = [['exact', 'ровно'], ['min', 'не меньше'], ['max', 'не больше']];
+const ruleText = g => `${(COMBO_RULES.find(r => r[0] === g.rule) || COMBO_RULES[0])[1]} ${g.n}`;
+const combosFor = scopeId => { const ch = chain(hallOf(scopeId)); return D.combos.filter(c => ch.includes(c.scope)).sort((a, b) => ch.indexOf(a.scope) - ch.indexOf(b.scope) || a.name.localeCompare(b.name, 'ru')); };
 function overAt(scope, item) { return D.over.find(o => o.scope === scope && o.item === item); }
 function setOver(scope, item, patch) {
   let o = overAt(scope, item);
@@ -222,9 +264,9 @@ function secDay(k, date) {
     const chk = 100 + Math.floor(r() * 300), base = Math.round((180 + r() * 900) / 10) * 10;
     const e = { id: k.id + date + i, t, org: k.org, kassa: k.id, who: who[Math.floor(r() * who.length)], type, chk: null, sum: null, text: '', hi: false };
     if (type === 'remove') {
-      const it = menu.length ? menu[Math.floor(r() * menu.length)] : { item: { name: 'Позиция' }, price: 100 };
+const it = menu.length ? menu[Math.floor(r() * menu.length)] : null;
       const q = r() < .8 ? 1 : 2;
-      Object.assign(e, { chk, sum: it.price * q, text: `«${it.item.name}» × ${q} убрано из чека до оплаты` });
+      Object.assign(e, { chk, sum: (it ? it.price : 100) * q, text: `«${it ? itemName(it.item) : 'Позиция'}» × ${q} убрано из чека до оплаты` });
       e.hi = r() < .15; if (e.hi) e.text += ', после печати предчека';
     } else if (type === 'cancel') {
       Object.assign(e, { chk, sum: base, text: `Чек на ${2 + Math.floor(r() * 5)} позиции отменён целиком`, hi: base >= 700 });
@@ -292,9 +334,9 @@ function salesFor(scope, period) {
   const rows = [...groups.values()].map(g => ({ ...g, name: n && n.type === 'kassa' ? g.key.split('-').reverse().join('.') : nameOf(g.key), avg: g.checks ? Math.round(g.sum / g.checks) : 0 }));
   if (n && n.type === 'kassa') rows.sort((a, b) => b.key.localeCompare(a.key)); else rows.sort((a, b) => b.sum - a.sum);
   const org = (isOrg(scope) ? scope : nodeById(scope).org);
-  const top = D.items.filter(i => i.scope === org).map(i => {
+  const top = D.items.filter(i => (isOrg(i.scope) ? i.scope : nodeById(i.scope).org) === org).map(i => {
     const qty = Math.round(tot.checks * (.03 + rng(i.id + scope)() * .16));
-    return { name: i.name, qty, sum: qty * i.price };
+    return { name: itemName(i), qty, sum: qty * itemPrice(i) };
   }).sort((a, b) => b.qty - a.qty).slice(0, 8);
   return { tot, rows, top, levelLabel: n && n.type === 'kassa' ? 'Дни' : { org: 'Подразделения', unit: 'Столовые', hall: 'Кассы' }[typeOf(scope)], avg: tot.checks ? Math.round(tot.sum / tot.checks) : 0, kassas: ks.length };
 }

@@ -21,7 +21,7 @@
   --bg:#E6EBEF; --panel:#F5F7F9; --card:#FFFFFF; --card-hi:#EEF2F5; --card-act:#E1E7EC;
   --line:#D6DDE3; --line-hi:#BCC6CE; --line-strong:#66737E; --veil:rgba(20,24,26,.45);
   --tx:#18212A; --tx-2:#33404E; --tx-3:#566371;
-  --acc:#22C98A; --acc-hi:#18B47A; --acc-press:#1BB57B; --acc-ink:#04241A; --acc-tx:#0B7A52;
+  --acc:#22C98A; --acc-hi:#18B47A; --acc-press:#1BB57B; --acc-ink:#04241A; --acc-tx:#075F40;
   --acc-soft:rgba(34,201,138,.18); --acc-line:rgba(15,150,100,.5);
   --warn:#E9A93A; --warn-soft:rgba(233,169,58,.18); --warn-line:rgba(160,104,10,.45); --warn-tx:#8A5A0B;
   --bad:#E5584A; --bad-soft:rgba(229,88,74,.12); --bad-line:rgba(179,48,44,.4); --bad-tx:#B3302C;
@@ -367,3 +367,6 @@ table.cat td:nth-child(2){white-space:normal}
 .frow3{display:grid;grid-template-columns:2fr 1.2fr .8fr;gap:12px}
 .grp .checks{max-height:140px;overflow:auto;margin-bottom:10px}
 @media (max-width:820px){.frow3{grid-template-columns:1fr}}
+
+/* secondary text on accent-filled backgrounds: grey on green was unreadable, inherit the dark ink instead */
+.seg button.on .muted,.btn.p .muted,.cs-day.on .muted{color:inherit;opacity:.8}

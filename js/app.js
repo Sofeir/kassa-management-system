@@ -27,8 +27,6 @@ function saveUI() { try { localStorage.setItem(UI_KEY, JSON.stringify({ org: S.o
 function fixState() {
   if (!orgById(S.org)) S.org = D.orgs[0].id;
   if (S.node && (!nodeById(S.node) || nodeById(S.node).org !== S.org)) S.node = null;
-  /* меню и реклама задаются на столовую и выше, не на одну кассу */
-  if (S.page === 'company' && ['menu', 'ads'].includes(S.ctab) && S.node && typeOf(S.node) === 'kassa') S.node = hallOf(S.node);
 }
 const scope = () => S.node || S.org;
 const myOrg = () => orgById(S.org);
@@ -84,6 +82,7 @@ function tree() {
       ${ico(ICON_OF[n.type])}<span class="nm">${esc(n.name)}</span>${right}</div>` + (open ? rows(n.id, d + 1) : '');
   }).join('');
   return `<nav class="ctree" aria-label="Структура предприятия">
+    <div class="ct-h"><span>Структура</span><button class="ibtn" data-act="tree-toggle" title="Свернуть структуру" aria-label="Свернуть структуру">${ico('chev', 'back')}</button></div>
     <div class="tn root ${sel === S.org ? 'on' : ''}" data-act="pick" data-id="${S.org}">${ico('home')}<span class="nm">${esc(myOrg().name)}</span><span class="cnt">${kassasUnder(S.org).length}</span></div>
     ${rows(S.org, 1)}</nav>`;
 }
@@ -101,7 +100,9 @@ function pageHtml() {
 
 const pane = inner => `<div class="pane">${inner}</div>`;
 /* страницы, привязанные к месту: слева дерево, справа содержимое */
-const withTree = inner => `<div class="split">${tree()}<div class="cmain">${inner}</div></div>`;
+const withTree = inner => S.treeOff
+  ? `<div class="split off"><button class="rail" data-act="tree-toggle" title="Показать структуру" aria-label="Показать структуру">${ico('tree')}<span>Структура</span></button><div class="cmain">${inner}</div></div>`
+  : `<div class="split">${tree()}<div class="cmain">${inner}</div></div>`;
 
 /* Заголовок страницы: название места и путь (каждый шаг кликабелен); если выбрано не вся организация, есть кнопка «Назад» */
 function head(title, actions = '', sc = scope(), eyebrow = '') {
@@ -210,8 +211,8 @@ function catForm(c) {
       <div class="field"><label for="f-price">Цена за единицу, ₽</label><input class="input" id="f-price" name="price" inputmode="decimal" required value="${c.price === '' ? '' : c.price}"></div></div>
     <div class="field"><label for="f-bc">Штрихкоды (по одному в строке)</label><textarea class="input" id="f-bc" name="bc" rows="2">${esc(c.barcodes.join('\n'))}</textarea></div>
     <div class="field"><span class="lbl">Фото</span><div class="photo-f"><span class="thumb big" id="f-prev">${c.photo ? `<img src="${esc(c.photo)}" alt="">` : ico('photo')}</span>
-      <input type="hidden" name="photo" id="f-photo" value="${esc(c.photo)}"><input type="file" accept="image/*" id="f-file" data-photo aria-label="Выбрать фото">
-      <button type="button" class="btn sm" data-act="photo-clear">Убрать</button></div></div>`;
+      <input type="hidden" name="photo" id="f-photo" value="${esc(c.photo)}"><input type="file" accept="image/*" id="f-file" class="vh" data-photo aria-label="Выбрать фото">
+      <div class="photo-b"><label class="btn" for="f-file">${ico('photo')}Выбрать фото</label><button type="button" class="btn" data-act="photo-clear">Убрать</button><span class="hint">JPG или PNG. Показывается на кнопке блюда на кассе.</span></div></div></div>`;
 }
 function saveCat(fd, c) {
   const name = String(fd.get('name')).trim(), price = num(fd.get('price'));
@@ -397,12 +398,13 @@ function pMenu() {
   if (S.mtab === 'combo') return mCombo();
   if (S.mtab !== 'day') return ['', menuSeg() + soon(SOON[S.mtab])];
   const sc = hallOf(scope());
+  const onKassa = typeOf(scope()) === 'kassa';
   const rows = effectiveMenu(sc), t = typeOf(sc), chain_ = chain(sc).map(nameOf).join(' → ');
   let sect = '';
   const body = rows.map(r => {
     const it = r.item, own = r.from === sc, ov = overAt(sc, it.id);
     let h = '';
-    if (it.section !== sect) { sect = it.section; h = `<tr><td colspan="5" style="background:var(--card);font-weight:700;color:var(--tx-2);font-size:13px">${esc(sect)}</td></tr>`; }
+    if (it.section !== sect) { sect = it.section; const n = rows.filter(x => x.item.section === sect).length; h = `<tr class="sect"><td colspan="4"><span>${esc(sect)}</span><em>${n}</em></td></tr>`; }
     const src = own ? '<span class="tag n">здесь</span>' : `<span class="muted">${esc(nameOf(r.from))}</span>`;
     const tags = (r.priceFrom !== r.from ? ` <span class="tag w">цена: ${r.priceFrom === sc ? 'своя' : esc(nameOf(r.priceFrom))}</span>` : '') + (r.hidden ? ` <span class="tag b">скрыта${r.hiddenFrom === sc ? '' : ': ' + esc(nameOf(r.hiddenFrom))}</span>` : '');
     const c = catById(it.cat) || { unit: '' }, mult = it.coef !== 1 ? ` <span class="muted sm">× ${it.coef.toLocaleString('ru-RU')} ${esc(c.unit)}</span>` : '';
@@ -411,6 +413,7 @@ function pMenu() {
   }).join('');
   const kassas = kassasUnder(sc).length;
   return [`<button class="btn p" data-act="item-add">${ico('plus')}Позиция</button>`, `${menuSeg()}
+    ${onKassa ? `<div class="note w">${ico('warn')}<span>Выбрана «${esc(nameOf(scope()))}». Меню задаётся на столовую, поэтому ниже меню «${esc(nameOf(sc))}»: оно действует и на эту кассу.</span></div>` : ''}
     <div class="note">${ico('info')}<span>Правка здесь действует на <b>${kassas} ${kassas === 1 ? 'кассу' : 'кассы'}</b> (${esc(nameOf(sc))}) и сама доходит до касс. Меню наследуется сверху вниз: <b>${esc(chain_)}</b>. Позицию или цену, заданную выше, здесь можно переопределить, и это коснётся только этого уровня.${t === 'org' ? ' Сейчас выбрана вся организация: новые позиции появятся во всех столовых.' : ''}</span></div>
     <div class="card flush">${rows.length ? `<table><tr><th>Позиция</th><th class="r">Цена</th><th>Откуда</th><th class="acts"></th></tr>${body}</table>` : '<div class="empty">Позиций нет. Добавьте первую.</div>'}</div>`];
 }
@@ -608,7 +611,8 @@ function pJournal() {
 let mSave = null;
 function openModal({ title, body, save, label = 'Сохранить', sheet = false, danger = false }) {
   mSave = save;
-  $('#modal').innerHTML = `<div class="veil ${sheet ? 'sheet' : ''}"><div class="modal" role="dialog" aria-modal="true" aria-label="${esc(title)}">
+  /* sheet = форма с длинным содержимым: то же окно по центру, только шире */
+  $('#modal').innerHTML = `<div class="veil"><div class="modal ${sheet ? 'wide' : ''}" role="dialog" aria-modal="true" aria-label="${esc(title)}">
     <div class="mh"><h2>${esc(title)}</h2><button class="ibtn" data-act="mclose" aria-label="Закрыть">${ico('close')}</button></div>
     <form class="mb" id="mform" autocomplete="off" novalidate>${body}</form>
     <div class="mf"><button class="btn" data-act="mclose" type="button">Отмена</button>${save ? `<button class="btn ${danger ? 'bad' : 'p'}" data-act="msave" type="button">${label}</button>` : ''}</div></div></div>`;
@@ -630,6 +634,7 @@ function askName(title, value, done) {
 /* ---------- действия ---------- */
 const A = {
   nav(el) { S.page = el.dataset.id; S.orgOpen = false; render(); },
+  'tree-toggle'() { S.treeOff = !S.treeOff; render(); },
   pick(el) { const id = el.dataset.id; S.node = id === S.org ? null : id; S.orgOpen = false; render(); },
   tab(el) { S[el.dataset.key] = el.dataset.id; render(); },
   up() { const p = nodeById(S.node)?.parent; S.node = !p || p === S.org ? null : p; render(); },
@@ -887,12 +892,12 @@ document.addEventListener('click', e => {
   const el = e.target.closest('[data-act]');
   if (el && A[el.dataset.act]) A[el.dataset.act](el);
 });
-/* фото позиции: уменьшаем до 160 px по длинной стороне и храним как JPEG прямо в данных */
+/* фото позиции: уменьшаем до 240 px по длинной стороне и храним как JPEG прямо в данных */
 document.addEventListener('change', e => {
   const f = e.target.matches('[data-photo]') && e.target.files[0]; if (!f) return;
   const img = new Image(), url = URL.createObjectURL(f);
   img.onload = () => {
-    const k = Math.min(1, 160 / Math.max(img.width, img.height)), cv = document.createElement('canvas');
+    const k = Math.min(1, 240 / Math.max(img.width, img.height)), cv = document.createElement('canvas');
     cv.width = Math.round(img.width * k); cv.height = Math.round(img.height * k);
     cv.getContext('2d').drawImage(img, 0, 0, cv.width, cv.height);
     const data = cv.toDataURL('image/jpeg', 0.8); URL.revokeObjectURL(url);

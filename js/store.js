@@ -145,7 +145,43 @@ function seedData() {
       { id: 'hg11', name: 'Напитки', items: ['c7', 'c8'] }] },
   ];
 
-  return { v: 3, orgs: [{ id: 'o1', name: 'Столовая-Урал' }, { id: 'o2', name: 'Урал-Сервис' }], nodes, cat, items, over, combos, hk, resched, profiles, users, log, templates, secOk: {} };
+  cat.push({ id: 'cs2', org: 'o1', type: 'dish', name: 'Окрошка', print: '', unit: 'порция', vat: 'Без НДС', price: 85, barcodes: [], photo: '', archived: true, hist: true });
+  return initDict({ v: 3, orgs: [{ id: 'o1', name: 'Столовая-Урал' }, { id: 'o2', name: 'Урал-Сервис' }], nodes, cat, items, over, combos, hk, resched, profiles, users, log, templates, secOk: {} });
+}
+
+/* Справочники: единицы, НДС, фасовка, категории. Поля позиции: group, pack, archived, hist (были продажи или она стояла в меню), nutr (БЖУ), tech (состав, описание). */
+const PRODUCT_GROUPS = { cp1: 'Овощи', cp2: 'Мясо', cp3: 'Бакалея', cp4: 'Алкоголь' };
+function initDict(d) {
+  if (!d.units) d.units = ['порция', 'шт', 'г', 'кг', 'мл', 'л'];
+  if (!d.vats) d.vats = ['Без НДС', '0%', '10%', '20%'];
+  d.cat.forEach(c => { // у позиции могла быть единица или НДС, которых нет в списке
+    if (c.unit && !d.units.includes(c.unit)) d.units.push(c.unit);
+    if (c.vat && !d.vats.includes(c.vat)) d.vats.push(c.vat);
+  });
+  if (!d.groups) {
+    d.groups = []; d.packs = [];
+    const g = (org, name, parent = '') => { const x = { id: 'g' + (d.groups.length + 1), org, name, parent }; d.groups.push(x); return x; };
+    const secOf = id => (d.items.find(i => i.cat === id) || {}).section;
+    d.orgs.forEach(o => {
+      const mine = d.cat.filter(c => c.org === o.id), dishes = g(o.id, 'Блюда'), prods = g(o.id, 'Продукты'), semi = g(o.id, 'Полуфабрикаты'), by = {};
+      SECTIONS.forEach(s => { if (mine.some(c => c.type === 'dish' && secOf(c.id) === s)) by[s] = g(o.id, s, dishes.id).id; });
+      [...new Set(mine.filter(c => PRODUCT_GROUPS[c.id]).map(c => PRODUCT_GROUPS[c.id]))].forEach(n => { by[n] = g(o.id, n, prods.id).id; });
+      mine.forEach(c => { if (c.group === undefined) c.group = c.type === 'semi' ? semi.id : by[PRODUCT_GROUPS[c.id] || secOf(c.id)] || ''; });
+    });
+    if (d.orgs.some(o => o.id === 'o1')) {
+      d.packs.push({ id: 'pk1', org: 'o1', name: 'Банка 300 г', qty: 300, unit: 'г' }, { id: 'pk2', org: 'o1', name: 'Бутылка 0,5 л', qty: 0.5, unit: 'л' });
+      const v = d.cat.find(c => c.id === 'cp4'); if (v && v.pack === undefined) v.pack = 'pk2';
+    }
+  }
+  d.cat.forEach(c => {
+    if (c.group === undefined) c.group = '';
+    if (c.pack === undefined) c.pack = '';
+    if (c.archived === undefined) c.archived = false;
+    if (c.hist === undefined) c.hist = d.items.some(i => i.cat === c.id);
+    if (!c.nutr) c.nutr = { p: '', f: '', c: '', kcal: '' };
+    if (!c.tech) c.tech = { comp: '', desc: '' };
+  });
+  return d;
 }
 
 function load() {
@@ -163,6 +199,7 @@ function load() {
   if (!D.combos) D.combos = [];
   if (!D.resched) D.resched = [];
   if (!D.hk) D.hk = seedData().hk;
+  initDict(D);
 }
 function save() { try { localStorage.setItem(STORE_KEY, JSON.stringify(D)); } catch (_) {} }
 function resetData() { D = seedData(); save(); }
@@ -170,8 +207,6 @@ const uid = p => p + Math.random().toString(36).slice(2, 8);
 
 /* ---------- справочник: продукты, полуфабрикаты, блюда ---------- */
 const CAT_TYPES = [['dish', 'Блюдо'], ['semi', 'Полуфабрикат'], ['product', 'Продукт']];
-const CAT_UNITS = ['порция', 'шт', 'г', 'кг', 'мл', 'л'];
-const CAT_VAT = ['Без НДС', '0%', '10%', '20%'];
 const catById = id => D.cat.find(c => c.id === id);
 const itemName = it => (catById(it.cat) || { name: '—' }).name;
 // цена в меню: своя, если задана, иначе цена справочника за единицу × коэффициент (100 г из литра = 0,1)

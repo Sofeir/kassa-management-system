@@ -32,7 +32,7 @@ function fixState() {
 const scope = () => S.node || S.org;
 const myOrg = () => orgById(S.org);
 
-const PAGES = [['overview', 'Обзор', 'home'], ['company', 'Управление кассами', 'tree'], ['catalog', 'Справочник', 'list'], ['users', 'Пользователи', 'users'], ['reports', 'Отчёты и безопасность', 'shield']];
+const PAGES = [['overview', 'Обзор', 'home'], ['company', 'Управление кассами', 'tree'], ['catalog', 'Справочники', 'list'], ['users', 'Пользователи', 'users'], ['reports', 'Отчёты и безопасность', 'shield']];
 const CTABS = [['structure', 'Состав', 'list'], ['kassas', 'Кассы', 'reg'], ['menu', 'Меню', 'menu'], ['ads', 'Реклама', 'ad'], ['tpls', 'Шаблоны касс', 'tpl']];
 const MTABS = [['day', 'Меню'], ['combo', 'Комплексы'], ['assign', 'Время продажи комплексов'], ['keys', 'Горячие клавиши'], ['names', 'Названия блюд']];
 const RTABS = [['sales', 'Продажи', 'rep'], ['security', 'Журнал безопасности', 'shield'], ['journal', 'Журнал изменений', 'log']];
@@ -125,11 +125,11 @@ function pReportBlock() {
   const [acts, body] = ({ sales: pReports, security: pSecurity, journal: pJournal }[S.rtab] || pReports)();
   return withTree(pane(head(nameOf(sc), acts, sc, 'Отчёты и безопасность') + tabbar(RTABS, S.rtab, 'rtab') + body));
 }
-/* ---------- Справочник: продукты, полуфабрикаты, блюда организации ---------- */
+/* ---------- Справочники ---------- */
 const catUsed = id => D.items.filter(i => i.cat === id).length;
 const catTypeName = t => (CAT_TYPES.find(x => x[0] === t) || ['', ''])[1];
 /* ---------- Переоценка: новая цена сразу или в назначенный день и час ---------- */
-const CAT_VIEWS = [['items', 'Позиции'], ['resched', 'Переоценка']];
+const CAT_VIEWS = [['items', 'Каталог', 'list'], ['resched', 'Переоценка', 'percent'], ['units', 'Единицы измерения', 'ruler'], ['vats', 'НДС', 'percent'], ['packs', 'Фасовка', 'box'], ['groups', 'Категории', 'folder']];
 const nowLocal = () => new Date(Date.now() - new Date().getTimezoneOffset() * 6e4).toISOString().slice(0, 16);
 const rsNew = (c, r) => { const v = r.mode === 'pct' ? c.price * (1 + r.value / 100) : r.value; return Math.max(0, r.round ? Math.round(v) : Math.round(v * 100) / 100); };
 const rsAt = at => { const [d, t] = at.split('T'); return dmy(d) + ' ' + t; };
@@ -158,7 +158,7 @@ function pResched() {
     <div class="card flush">${rows ? `<table><tr><th>Когда</th><th>Что поменять</th><th>Позиции</th><th>Состояние</th><th class="acts"></th></tr>${rows}</table>` : '<div class="empty">Переоценок пока нет.</div>'}</div>`;
 }
 function rsForm() {
-  const cs = D.cat.filter(c => c.org === S.org).sort((a, b) => a.name.localeCompare(b.name, 'ru'));
+  const cs = D.cat.filter(c => c.org === S.org && !c.archived).sort(byName);
   return `<div class="field"><span class="lbl">Позиции</span><div class="checks" style="max-height:170px;overflow:auto">${cs.map(c => `<label class="chk"><input type="checkbox" name="cat" value="${c.id}"><span>${esc(c.name)}</span><span class="tag n">${rub(c.price)}</span></label>`).join('')}</div>
       <div><button type="button" class="btn sm" data-act="chk-all">Выбрать все</button></div></div>
     <div class="frow"><div class="field"><label for="f-mode">Как менять</label><select class="input" id="f-mode" name="mode"><option value="pct">На процент (минус — скидка)</option><option value="set">Новая цена</option></select></div>
@@ -178,53 +178,200 @@ function saveResched(fd) {
   D.resched.push(r);
   if (date) logAct(`Назначена переоценка на ${rsAt(r.at)}, позиций ${cats.length}`, S.org, S.org); else runResched(r);
 }
+/* ---------- Справочники: каталог, переоценка, единицы, НДС, фасовка, категории ---------- */
+const CAT_PAGE = 50;
+const byName = (a, b) => a.name.localeCompare(b.name, 'ru');
+const catView = () => (CAT_VIEWS.find(x => x[0] === S.cview) || CAT_VIEWS[0])[0];
+const orgGroups = () => D.groups.filter(g => g.org === S.org);
+const gById = id => D.groups.find(g => g.id === id);
+const gKids = id => orgGroups().filter(g => g.parent === id);
+const gSub = id => [id].concat(gKids(id).flatMap(g => gSub(g.id)));
+const gWalk = (parent = '', d = 0) => gKids(parent).flatMap(g => [[g, d], ...gWalk(g.id, d + 1)]);
+const gPath = id => { const n = []; for (let g = gById(id); g; g = gById(g.parent)) n.unshift(g.name); return n.join(' › '); };
+const gAnc = id => { const a = []; for (let g = gById(id); g; g = gById(g.parent)) a.push(g.id); return a; };
+const gOwn = c => (c.group && gById(c.group) ? c.group : 'none');
+/* сколько позиций в категории вместе со вложенными */
+function gCounts(list) {
+  const direct = {}, out = {};
+  list.forEach(c => { const k = gOwn(c); direct[k] = (direct[k] || 0) + 1; });
+  const roll = id => (out[id] = (direct[id] || 0) + gKids(id).reduce((s, g) => s + roll(g.id), 0));
+  gKids('').forEach(g => roll(g.id));
+  out.none = direct.none || 0; out.all = list.length;
+  return out;
+}
+const groupSel = (name, cur, skip = [], root = 'Без категории') => `<select class="input" id="f-${name}" name="${name}"><option value="">${root}</option>${gWalk().filter(([g]) => !skip.includes(g.id)).map(([g]) => `<option value="${g.id}" ${g.id === cur ? 'selected' : ''}>${esc(gPath(g.id))}</option>`).join('')}</select>`;
+
 function pCatalog() {
-  const v = S.cview === 'resched' ? 'resched' : 'items';
-  const views = `<div class="tabbar" style="margin-bottom:12px"><div class="seg">${CAT_VIEWS.map(([id, l]) => `<button class="${v === id ? 'on' : ''}" data-act="tab" data-key="cview" data-id="${id}">${l}</button>`).join('')}</div></div>`;
-  if (v === 'resched') return pane(head('Справочник', `<button class="btn p" data-act="rs-add">${ico('plus')}Переоценка</button>`, S.org, 'Организация') + views + pResched());
-  const q = (S.cq || '').trim().toLowerCase(), ty = S.ctype || '';
-  const all = D.cat.filter(c => c.org === S.org);
-  const rows = all.filter(c => (!ty || c.type === ty) && (!q || (c.name + ' ' + c.print + ' ' + c.barcodes.join(' ')).toLowerCase().includes(q)))
-    .sort((a, b) => a.name.localeCompare(b.name, 'ru'));
-  const seg = `<div class="seg">${[['', 'Все']].concat(CAT_TYPES).map(([id, l]) => `<button class="${ty === id ? 'on' : ''}" data-act="tab" data-key="ctype" data-id="${id}">${l}${id ? ` <span class="muted">${all.filter(c => c.type === id).length}</span>` : ''}</button>`).join('')}</div>`;
-  const body = rows.map(c => {
-    const used = catUsed(c.id);
-    return `<tr><td class="ph-c">${c.photo ? `<img class="thumb" src="${esc(c.photo)}" alt="">` : `<span class="thumb none">${ico('photo')}</span>`}</td>
-      <td><b>${esc(c.name)}</b>${c.print && c.print !== c.name ? `<div class="muted sm">${esc(c.print)}</div>` : ''}</td>
-      <td><span class="tag ${c.type === 'dish' ? '' : 'n'}">${catTypeName(c.type)}</span></td><td>${esc(c.unit)}</td><td class="muted">${esc(c.vat)}</td>
-      <td class="r num"><b>${rub(c.price)}</b></td>
-      <td>${c.barcodes.length ? c.barcodes.map(b => `<span class="bc">${esc(b)}</span>`).join('') : '<span class="muted">—</span>'}</td>
-      <td class="muted">${used ? `в меню: ${used}` : '—'}</td>
-      <td class="acts"><button class="ibtn" data-act="cat-edit" data-id="${c.id}" title="Изменить">${ico('pencil')}</button><button class="ibtn bad" data-act="cat-del" data-id="${c.id}" title="Удалить">${ico('trash')}</button></td></tr>`;
+  const v = catView(), [acts, body] = ({ items: cItems, resched: cResched, units: () => cDict('units'), vats: () => cDict('vats'), packs: cPacks, groups: cGroups }[v])();
+  return pane(head(CAT_VIEWS.find(x => x[0] === v)[1], acts, S.org, 'Справочники') + `<div class="cviews">${tabbar(CAT_VIEWS, v, 'cview')}</div>` + body);
+}
+
+/* каталог: слева дерево категорий, справа поиск, фильтры и страницы по 50 позиций */
+function cItems() {
+  const q = (S.cq || '').trim().toLowerCase(), ty = S.ctype || '', gp = S.cgrp || '', arch = !!S.carch;
+  if (gp && gp !== 'none' && !gById(gp)) S.cgrp = '';
+  const all = D.cat.filter(c => c.org === S.org && (arch || !c.archived)), ids = gp && gp !== 'none' ? gSub(gp) : [];
+  const rows = all.filter(c => (!ty || c.type === ty) && (!S.cgrp || (S.cgrp === 'none' ? gOwn(c) === 'none' : ids.includes(c.group))) && (!q || (c.name + ' ' + c.print + ' ' + c.barcodes.join(' ')).toLowerCase().includes(q))).sort(byName);
+  const key = [q, ty, S.cgrp || '', arch].join('|');
+  if (S.ckey !== key) { S.ckey = key; S.cpage = 0; }
+  const pages = Math.max(1, Math.ceil(rows.length / CAT_PAGE)); S.cpage = Math.min(Math.max(0, S.cpage || 0), pages - 1);
+  const from = S.cpage * CAT_PAGE, shown = rows.slice(from, from + CAT_PAGE), counts = gCounts(all);
+
+  const anc = S.cgrp && S.cgrp !== 'none' ? gAnc(S.cgrp) : [];
+  const rec = (pid, d) => gKids(pid).map(g => {
+    const kids = gKids(g.id).length > 0, open = kids && ((S.gopen || {})[g.id] ?? (d === 0 || anc.includes(g.id)));
+    return `<div class="tn d${d + 1} ${S.cgrp === g.id ? 'on' : ''}" data-act="gpick" data-id="${g.id}"><button class="fold ${kids ? '' : 'none'} ${open ? '' : 'shut'}" data-act="gfold" data-id="${g.id}" aria-label="Свернуть или развернуть">${ico('chev')}</button><span class="nm">${esc(g.name)}</span><span class="cnt">${counts[g.id] || 0}</span></div>` + (open ? rec(g.id, d + 1) : '');
   }).join('');
-  return pane(head('Справочник', `<button class="btn p" data-act="cat-add">${ico('plus')}Позиция</button>`, S.org, 'Организация') + views + `
-    <div class="note">${ico('info')}<span>Единый список продуктов, полуфабрикатов и блюд организации «${esc(myOrg().name)}». Меню собирается из него: цена в меню может отличаться от цены здесь и действует только в этом меню.</span></div>
-    <div class="tabbar" style="margin-bottom:12px">${seg}<div class="acts"><input class="input" style="width:240px" type="search" placeholder="Название или штрихкод" aria-label="Поиск по справочнику" data-chg="cq" value="${esc(S.cq || '')}"></div></div>
-    <div class="card flush">${rows.length ? `<table class="cat"><tr><th></th><th>Название</th><th>Тип</th><th>Ед.</th><th>НДС</th><th class="r">Цена</th><th>Штрихкоды</th><th>Меню</th><th class="acts"></th></tr>${body}</table>` : `<div class="empty">${all.length ? 'Ничего не найдено.' : 'Справочник пуст. Добавьте первую позицию.'}</div>`}</div>`);
+  const tree = `<nav class="ctree" aria-label="Категории">
+    <div class="tn root ${!S.cgrp ? 'on' : ''}" data-act="gpick" data-id="">${ico('list')}<span class="nm">Все позиции</span><span class="cnt">${counts.all}</span></div>${rec('', 0)}
+    ${counts.none ? `<div class="tn root ${S.cgrp === 'none' ? 'on' : ''}" data-act="gpick" data-id="none">${ico('box')}<span class="nm">Без категории</span><span class="cnt">${counts.none}</span></div>` : ''}</nav>`;
+
+  const seg = `<div class="seg">${[['', 'Все']].concat(CAT_TYPES).map(([id, l]) => `<button class="${ty === id ? 'on' : ''}" data-act="tab" data-key="ctype" data-id="${id}">${l}${id ? ` <span class="muted">${all.filter(c => c.type === id).length}</span>` : ''}</button>`).join('')}</div>`;
+  const body = shown.map(c => {
+    const used = catUsed(c.id), pk = D.packs.find(p => p.id === c.pack), lock = c.hist;
+    const meta = [c.group && gById(c.group) ? gPath(c.group) : '', pk ? pk.name : '', used ? `в меню: ${used}` : ''].filter(Boolean);
+    return `<tr class="${c.archived ? 'dim' : ''}"><td class="ph-c">${c.photo ? `<img class="thumb" src="${esc(c.photo)}" alt="">` : `<span class="thumb none">${ico('photo')}</span>`}</td>
+      <td><b>${esc(c.name)}</b>${c.archived ? ' <span class="tag n">в архиве</span>' : ''}${meta.length ? `<div class="muted sm">${esc(meta.join(' · '))}</div>` : ''}${c.barcodes.length ? `<div>${c.barcodes.map(b => `<span class="bc">${esc(b)}</span>`).join('')}</div>` : ''}</td>
+      <td><span class="tag ${c.type === 'dish' ? '' : 'n'}">${catTypeName(c.type)}</span></td>
+      <td class="r num"><b>${rub(c.price)}</b><div class="muted sm">за ${esc(c.unit)}</div></td>
+      <td class="acts"><button class="ibtn" data-act="cat-edit" data-id="${c.id}" title="Изменить">${ico('pencil')}</button>${c.archived ? `<button class="ibtn" data-act="cat-restore" data-id="${c.id}" title="Вернуть из архива">${ico('undo')}</button>` : `<button class="ibtn bad" data-act="cat-del" data-id="${c.id}" title="${lock ? 'Убрать в архив' : 'Удалить позицию'}">${ico(lock ? 'box' : 'trash')}</button>`}</td></tr>`;
+  }).join('');
+  const pager = `<div class="pager"><span class="muted">${rows.length ? `Показано ${from + 1}–${from + shown.length} из ${rows.length}` : ''}</span>${pages > 1 ? `<span class="grow"></span><button class="btn sm" data-act="cpage" data-id="-1" ${S.cpage ? '' : 'disabled'}>${ico('chev', 'back')}Назад</button><span class="muted">${S.cpage + 1} из ${pages}</span><button class="btn sm" data-act="cpage" data-id="1" ${S.cpage < pages - 1 ? '' : 'disabled'}>Дальше${ico('chev', 'fwd')}</button>` : ''}</div>`;
+  const main = `<div class="cmain">
+    <div class="tabbar cbar">${seg}<div class="acts"><label class="chk"><input type="checkbox" data-chg="carch" ${arch ? 'checked' : ''}><span>Показать архивные</span></label><input class="input" style="width:230px" type="search" placeholder="Название или штрихкод" aria-label="Поиск по каталогу" data-chg="cq" value="${esc(S.cq || '')}"></div></div>
+    <div class="card flush">${rows.length ? `<table class="cat"><tr><th></th><th>Название</th><th>Тип</th><th class="r">Цена</th><th class="acts"></th></tr>${body}</table>` : `<div class="empty">${all.length ? 'Ничего не найдено.' : 'Каталог пуст. Добавьте первую позицию.'}</div>`}</div>${pager}</div>`;
+  return [`<button class="btn p" data-act="cat-add">${ico('plus')}Добавить позицию</button>`, `<div class="split gs">${tree}${main}</div>`];
 }
-function catForm(c) {
-  return `<div class="field"><label for="f-name">Название</label><input class="input" id="f-name" name="name" required value="${esc(c.name)}"></div>
-    <div class="field"><label for="f-print">Название для печати</label><input class="input" id="f-print" name="print" placeholder="Если пусто, печатается название" value="${esc(c.print)}"></div>
-    <div class="frow"><div class="field"><label for="f-type">Тип</label><select class="input" id="f-type" name="type">${CAT_TYPES.map(([id, l]) => `<option value="${id}" ${id === c.type ? 'selected' : ''}>${l}</option>`).join('')}</select></div>
-      <div class="field"><label for="f-unit">Единица</label><select class="input" id="f-unit" name="unit">${CAT_UNITS.map(u => `<option ${u === c.unit ? 'selected' : ''}>${u}</option>`).join('')}</select></div></div>
-    <div class="frow"><div class="field"><label for="f-vat">НДС</label><select class="input" id="f-vat" name="vat">${CAT_VAT.map(u => `<option ${u === c.vat ? 'selected' : ''}>${u}</option>`).join('')}</select></div>
-      <div class="field"><label for="f-price">Цена за единицу, ₽</label><input class="input" id="f-price" name="price" inputmode="decimal" required value="${c.price === '' ? '' : c.price}"></div></div>
-    <div class="field"><label for="f-bc">Штрихкоды (каждый с новой строки)</label><textarea class="input" id="f-bc" name="bc" rows="1" placeholder="Например: 4600000000017">${esc(c.barcodes.join('\n'))}</textarea></div>
-    <div class="field"><span class="lbl">Фото</span><div class="photo-f"><span class="thumb big" id="f-prev">${c.photo ? `<img src="${esc(c.photo)}" alt="">` : ico('photo')}</span>
-      <input type="hidden" name="photo" id="f-photo" value="${esc(c.photo)}"><input type="file" accept="image/*" id="f-file" class="vh" data-photo aria-label="Выбрать фото">
-      <div class="photo-b"><label class="btn" for="f-file">${ico('photo')}Выбрать фото</label><button type="button" class="btn" data-act="photo-clear">Убрать</button><span class="hint">JPG или PNG. Показывается на кнопке блюда на кассе.</span></div></div></div>`;
+
+/* форма позиции: закладки основное, штрихкоды, техкарта, БЖУ, фото, где используется */
+const FTABS = [['main', 'Основное'], ['bc', 'Штрихкоды'], ['tech', 'Техкарта'], ['nutr', 'БЖУ'], ['photo', 'Фото']];
+const bcChips = list => list.length ? list.map(b => `<span class="bcchip"><span class="num">${esc(b)}</span><button type="button" class="ibtn" data-act="bc-del" data-bc="${esc(b)}" title="Убрать штрихкод" aria-label="Убрать штрихкод ${esc(b)}">${ico('close')}</button></span>`).join('') : '<span class="muted">Штрихкодов пока нет.</span>';
+function usedBlock(c) {
+  const sc = [...new Set(D.items.filter(i => i.cat === c.id).map(i => i.scope))];
+  const hk = D.hk.filter(m => m.groups.some(g => g.items.includes(c.id))), cb = D.combos.filter(x => x.groups.some(g => g.cats.includes(c.id)));
+  const row = (t, extra = '') => `<div class="urow"><span>${t}</span>${extra}</div>`;
+  const out = sc.map(s => row(`${ico('menu')}<b>Меню</b> «${esc(nameOf(s))}»${isOrg(s) ? '' : `<span class="muted"> · ${esc(chain(s).slice(0, -1).map(nameOf).join(' › '))}</span>`}`, `<button type="button" class="btn sm" data-act="cat-goto" data-id="${s}">Открыть меню</button>`))
+    .concat(hk.map(m => row(`${ico('key')}<b>Горячие клавиши</b>, режим «${esc(m.name)}»<span class="muted"> · ${esc(nameOf(m.scope))}</span>`)), cb.map(x => row(`${ico('combo')}<b>Комплекс</b> «${esc(x.name)}»<span class="muted"> · ${esc(nameOf(x.scope))}</span>`)));
+  return out.length ? out.join('') : '<div class="muted">Нигде не используется. Позицию можно ' + (c.hist ? 'убрать в архив.' : 'удалить.') + '</div>';
 }
+function catForm(c, isNew) {
+  const tabs = FTABS.concat(isNew ? [] : [['used', 'Где используется']]), n = c.nutr || {}, t = c.tech || {}, lock = !isNew && c.hist;
+  const packs = D.packs.filter(p => p.org === S.org);
+  const nf = (k, l, u) => `<div class="field"><label for="f-n${k}">${l}, ${u}</label><input class="input" id="f-n${k}" name="n${k}" inputmode="decimal" placeholder="0" value="${n[k] ?? ''}"></div>`;
+  return `<div class="tabs ftabs" role="tablist">${tabs.map(([id, l], i) => `<button type="button" class="tab ${i ? '' : 'on'}" role="tab" data-act="ftab" data-id="${id}">${l}</button>`).join('')}</div>
+    <div class="fpane on" data-p="main">
+      <div class="field"><label for="f-name">Название</label><input class="input" id="f-name" name="name" value="${esc(c.name)}"></div>
+      <div class="field"><label for="f-print">Название для печати</label><input class="input" id="f-print" name="print" placeholder="Если пусто, печатается название" value="${esc(c.print)}"></div>
+      <div class="frow"><div class="field"><label for="f-type">Тип</label><select class="input" id="f-type" name="type">${CAT_TYPES.map(([id, l]) => `<option value="${id}" ${id === c.type ? 'selected' : ''}>${l}</option>`).join('')}</select></div>
+        <div class="field"><label for="f-group">Категория</label>${groupSel('group', c.group)}</div></div>
+      <div class="frow"><div class="field"><label for="f-unit">Единица</label><select class="input" id="f-unit" name="unit">${D.units.map(u => `<option ${u === c.unit ? 'selected' : ''}>${esc(u)}</option>`).join('')}</select></div>
+        <div class="field"><label for="f-pack">Фасовка</label><select class="input" id="f-pack" name="pack"><option value="">Без фасовки</option>${packs.map(p => `<option value="${p.id}" ${p.id === c.pack ? 'selected' : ''}>${esc(p.name)}</option>`).join('')}</select><span class="hint">Если выбрана фасовка, единица берётся из неё.</span></div></div>
+      <div class="frow"><div class="field"><label for="f-vat">НДС</label><select class="input" id="f-vat" name="vat">${D.vats.map(u => `<option ${u === c.vat ? 'selected' : ''}>${esc(u)}</option>`).join('')}</select></div>
+        <div class="field"><label for="f-price">Цена за единицу, ₽</label><input class="input" id="f-price" name="price" inputmode="decimal" value="${c.price === '' ? '' : c.price}"></div></div>
+      ${isNew ? '' : c.archived ? `<button type="button" class="btn" data-act="cat-restore" data-id="${c.id}">${ico('undo')}Вернуть из архива</button>` : `<button type="button" class="btn bad" data-act="cat-del" data-id="${c.id}">${ico(lock ? 'box' : 'trash')}${lock ? 'Убрать в архив' : 'Удалить позицию'}</button>`}
+    </div>
+    <div class="fpane" data-p="bc">
+      <div class="field"><label for="f-bcnew">Новый штрихкод</label><div class="bcadd"><input class="input" id="f-bcnew" inputmode="numeric" maxlength="14" placeholder="От 8 до 14 цифр"><button type="button" class="btn" data-act="bc-add">${ico('plus')}Добавить</button></div>
+        <span class="hint">Наведите сканер на поле или введите цифры, затем Enter. Один штрихкод может быть только у одной позиции организации.</span></div>
+      <input type="hidden" name="bc" id="f-bc" data-cat="${esc(c.id || '')}" value="${esc(c.barcodes.join(','))}">
+      <div class="bclist" id="bclist">${bcChips(c.barcodes)}</div>
+    </div>
+    <div class="fpane" data-p="tech">
+      <div class="field"><label for="f-comp">Состав</label><textarea class="input" id="f-comp" name="comp" rows="3" placeholder="Из чего сделано: ингредиенты и выход">${esc(t.comp || '')}</textarea></div>
+      <div class="field"><label for="f-desc">Описание и способ приготовления</label><textarea class="input" id="f-desc" name="desc" rows="3">${esc(t.desc || '')}</textarea></div>
+    </div>
+    <div class="fpane" data-p="nutr">
+      <div class="frow">${nf('p', 'Белки', 'г')}${nf('f', 'Жиры', 'г')}</div><div class="frow">${nf('c', 'Углеводы', 'г')}${nf('kcal', 'Калорийность', 'ккал')}</div>
+      <span class="hint">Значения на 100 г. Можно оставить пустыми.</span>
+    </div>
+    <div class="fpane" data-p="photo">
+      <div class="field"><span class="lbl">Фото</span><div class="photo-f"><span class="thumb big" id="f-prev">${c.photo ? `<img src="${esc(c.photo)}" alt="">` : ico('photo')}</span>
+        <input type="hidden" name="photo" id="f-photo" value="${esc(c.photo)}"><input type="file" accept="image/*" id="f-file" class="vh" data-photo aria-label="Выбрать фото">
+        <div class="photo-b"><label class="btn" for="f-file">${ico('photo')}Выбрать фото</label><button type="button" class="btn" data-act="photo-clear">Убрать</button><span class="hint">JPG или PNG. Показывается на кнопке блюда на кассе.</span></div></div></div>
+    </div>
+    ${isNew ? '' : `<div class="fpane" data-p="used">${usedBlock(c)}</div>`}`;
+}
+const showPane = id => { const b = $(`.ftabs [data-id="${id}"]`); if (b) A.ftab(b); };
 function saveCat(fd, c) {
   const name = String(fd.get('name')).trim(), price = num(fd.get('price'));
-  const bcs = [...new Set(String(fd.get('bc')).split(/[\s,;]+/).filter(Boolean))];
-  if (!name || !(price >= 0)) { toast('Введите название и цену'); return false; }
-  if (bcs.some(b => !/^\d{8,14}$/.test(b))) { toast('Штрихкод — от 8 до 14 цифр'); return false; }
+  if (!name || !(price >= 0)) { showPane('main'); toast('Введите название и цену'); return false; }
+  const bcs = String(fd.get('bc')).split(',').filter(Boolean), pend = ($('#f-bcnew') || { value: '' }).value.trim();
+  if (pend) { if (!/^\d{8,14}$/.test(pend)) { showPane('bc'); toast('Штрихкод — от 8 до 14 цифр. Допишите или очистите поле'); return false; } if (!bcs.includes(pend)) bcs.push(pend); }
   const dup = D.cat.find(x => x.org === S.org && x !== c && x.barcodes.some(b => bcs.includes(b)));
-  if (dup) { toast('Такой штрихкод уже у «' + dup.name + '»'); return false; }
-  const data = { name, print: String(fd.get('print')).trim(), type: fd.get('type'), unit: fd.get('unit'), vat: fd.get('vat'), price, barcodes: bcs, photo: fd.get('photo') || '' };
-  if (c) { Object.assign(c, data); logAct(`Изменена позиция справочника «${name}»`, S.org, S.org); }
-  else { D.cat.push({ id: uid('c'), org: S.org, ...data }); logAct(`В справочник добавлено «${name}»`, S.org, S.org); }
+  if (dup) { showPane('bc'); toast('Такой штрихкод уже у «' + dup.name + '»'); return false; }
+  const nutr = {};
+  for (const k of ['p', 'f', 'c', 'kcal']) { const raw = String(fd.get('n' + k)).trim(); if (raw === '') { nutr[k] = ''; continue; } const v = num(raw); if (!(v >= 0)) { showPane('nutr'); toast('БЖУ: введите числа, не меньше нуля'); return false; } nutr[k] = v; }
+  const pk = D.packs.find(p => p.id === fd.get('pack'));
+  const data = { name, print: String(fd.get('print')).trim(), type: fd.get('type'), group: fd.get('group') || '', unit: pk ? pk.unit : fd.get('unit'), pack: pk ? pk.id : '', vat: fd.get('vat'), price, barcodes: bcs, photo: fd.get('photo') || '', nutr, tech: { comp: String(fd.get('comp')).trim(), desc: String(fd.get('desc')).trim() } };
+  if (c) { Object.assign(c, data); logAct(`Изменена позиция каталога «${name}»`, S.org, S.org); }
+  else { D.cat.push({ id: uid('c'), org: S.org, archived: false, hist: false, ...data }); logAct(`В каталог добавлено «${name}»`, S.org, S.org); }
 }
+
+/* переоценка пока прежняя: документ с выбором позиций будет следующим шагом */
+function cResched() { return [`<button class="btn p" data-act="rs-add">${ico('plus')}Переоценка</button>`, pResched()]; }
+
+/* единицы измерения и ставки НДС: редактируемые списки */
+const DICT = {
+  units: { f: 'unit', add: 'Добавить единицу', addT: 'Новая единица измерения', editT: 'Единица измерения', note: 'Единицы, в которых ведётся каталог: порция, штука, килограмм, литр. Название можно поменять, оно изменится у всех позиций. Используемую единицу удалить нельзя.' },
+  vats: { f: 'vat', add: 'Добавить ставку', addT: 'Новая ставка НДС', editT: 'Ставка НДС', note: 'Ставки, из которых выбирается НДС позиции. Используемую ставку удалить нельзя.' },
+};
+const dictUse = (k, n) => D.cat.filter(c => c[DICT[k].f] === n).length + (k === 'units' ? D.packs.filter(p => p.unit === n).length : 0);
+function cDict(k) {
+  const m = DICT[k], rows = D[k].map(n => { const u = dictUse(k, n); return `<tr><td><b>${esc(n)}</b></td><td class="muted">${u ? `используется: ${u}` : 'не используется'}</td>
+    <td class="acts"><button class="ibtn" data-act="dict-edit" data-k="${k}" data-name="${esc(n)}" title="Изменить">${ico('pencil')}</button><button class="ibtn bad" data-act="dict-del" data-k="${k}" data-name="${esc(n)}" title="Удалить">${ico('trash')}</button></td></tr>`; }).join('');
+  return [`<button class="btn p" data-act="dict-add" data-k="${k}">${ico('plus')}${m.add}</button>`, `<div class="note">${ico('info')}<span>${m.note}</span></div>
+    <div class="card flush">${rows ? `<table class="dict"><tr><th>Название</th><th>Где</th><th class="acts"></th></tr>${rows}</table>` : '<div class="empty">Список пуст.</div>'}</div>`];
+}
+function dictSet(k, old, v) {
+  if (D[k].some(x => x.toLowerCase() === v.toLowerCase() && x !== old)) { toast('Такая запись уже есть'); return false; }
+  if (old === null) { D[k].push(v); logAct(`${DICT[k].addT}: «${v}»`, S.org, S.org); return; }
+  D[k][D[k].indexOf(old)] = v;
+  D.cat.forEach(c => { if (c[DICT[k].f] === old) c[DICT[k].f] = v; });
+  if (k === 'units') D.packs.forEach(p => { if (p.unit === old) p.unit = v; });
+  logAct(`${DICT[k].editT}: «${old}» → «${v}»`, S.org, S.org);
+}
+
+/* фасовка: банка 300 г, бутылка 0,5 л */
+function cPacks() {
+  const mine = D.packs.filter(p => p.org === S.org).sort(byName);
+  const rows = mine.map(p => { const u = D.cat.filter(c => c.pack === p.id).length; return `<tr><td><b>${esc(p.name)}</b></td><td class="num">${p.qty.toLocaleString('ru-RU')} ${esc(p.unit)}</td><td class="muted">${u ? `позиций: ${u}` : 'не используется'}</td>
+    <td class="acts"><button class="ibtn" data-act="pack-edit" data-id="${p.id}" title="Изменить">${ico('pencil')}</button><button class="ibtn bad" data-act="pack-del" data-id="${p.id}" title="Удалить">${ico('trash')}</button></td></tr>`; }).join('');
+  return [`<button class="btn p" data-act="pack-add">${ico('plus')}Добавить фасовку</button>`, `<div class="note">${ico('info')}<span>Фасовка — упаковка товара: банка горошка 300 г, бутылка 0,5 л. В позиции каталога выбирается из этого списка, единица измерения берётся из фасовки.</span></div>
+    <div class="card flush">${rows ? `<table class="dict"><tr><th>Название</th><th>Количество</th><th>Где</th><th class="acts"></th></tr>${rows}</table>` : '<div class="empty">Фасовок пока нет.</div>'}</div>`];
+}
+function packForm(p) {
+  return `<div class="field"><label for="f-name">Название</label><input class="input" id="f-name" name="name" placeholder="Например: Банка 300 г" value="${esc(p.name)}"></div>
+    <div class="frow"><div class="field"><label for="f-qty">Количество</label><input class="input" id="f-qty" name="qty" inputmode="decimal" placeholder="0,5" value="${p.qty === '' ? '' : p.qty}"></div>
+      <div class="field"><label for="f-unit">Единица</label><select class="input" id="f-unit" name="unit">${D.units.map(u => `<option ${u === p.unit ? 'selected' : ''}>${esc(u)}</option>`).join('')}</select></div></div>`;
+}
+function savePack(fd, p) {
+  const name = String(fd.get('name')).trim(), qty = num(fd.get('qty')), unit = fd.get('unit');
+  if (!name || !(qty > 0)) { toast('Введите название и количество больше нуля'); return false; }
+  if (D.packs.some(x => x !== p && x.org === S.org && x.name.toLowerCase() === name.toLowerCase())) { toast('Такая фасовка уже есть'); return false; }
+  if (p) { Object.assign(p, { name, qty, unit }); D.cat.forEach(c => { if (c.pack === p.id) c.unit = unit; }); logAct(`Изменена фасовка «${name}»`, S.org, S.org); }
+  else { D.packs.push({ id: uid('pk'), org: S.org, name, qty, unit }); logAct(`Добавлена фасовка «${name}»`, S.org, S.org); }
+}
+
+/* категории: дерево, вложенность любая */
+function cGroups() {
+  const counts = gCounts(D.cat.filter(c => c.org === S.org)), list = gWalk();
+  const rows = list.map(([g, d]) => `<tr><td style="padding-left:${20 + d * 24}px"><b>${esc(g.name)}</b></td><td class="muted">позиций: ${counts[g.id] || 0}</td>
+    <td class="acts"><button class="ibtn" data-act="cg-add" data-id="${g.id}" title="Добавить вложенную категорию">${ico('plus')}</button><button class="ibtn" data-act="cg-edit" data-id="${g.id}" title="Изменить">${ico('pencil')}</button><button class="ibtn bad" data-act="cg-del" data-id="${g.id}" title="Удалить">${ico('trash')}</button></td></tr>`).join('');
+  return [`<button class="btn p" data-act="cg-add" data-id="">${ico('plus')}Добавить категорию</button>`, `<div class="note">${ico('info')}<span>Дерево категорий каталога: овощи, фрукты, первые блюда. Нужно, чтобы находить позиции, когда их тысячи. Категорию с позициями или вложенными категориями удалить нельзя.</span></div>
+    <div class="card flush">${rows ? `<table class="dict"><tr><th>Категория</th><th>Где</th><th class="acts"></th></tr>${rows}</table>` : '<div class="empty">Категорий пока нет.</div>'}</div>`];
+}
+function cgForm(g, parent) {
+  return `<div class="field"><label for="f-name">Название</label><input class="input" id="f-name" name="name" placeholder="Например: Овощи" value="${esc(g.name)}"></div>
+    <div class="field"><label for="f-parent">Внутри</label>${groupSel('parent', parent, g.id ? gSub(g.id) : [], 'Верхний уровень')}</div>`;
+}
+function saveCg(fd, g) {
+  const name = String(fd.get('name')).trim(), parent = fd.get('parent') || '';
+  if (!name) { toast('Введите название'); return false; }
+  if (orgGroups().some(x => x !== g && x.parent === parent && x.name.toLowerCase() === name.toLowerCase())) { toast('Такая категория уже есть на этом уровне'); return false; }
+  if (g) { Object.assign(g, { name, parent }); logAct(`Изменена категория «${name}»`, S.org, S.org); }
+  else { D.groups.push({ id: uid('g'), org: S.org, name, parent }); logAct(`Добавлена категория «${name}»`, S.org, S.org); }
+}
+
 /* Пользователи и шаблоны касс общие на всю организацию, поэтому живут отдельно от дерева мест */
 function pUsersPage() { const [acts, body] = pUsers(); return pane(head('Пользователи', acts, S.org, 'Организация') + body); }
 
@@ -365,7 +512,7 @@ function mCombo() {
     ${cards || '<div class="card"><div class="empty">Комплексов пока нет. Добавьте первый.</div></div>'}`];
 }
 function grpRow(g, i) {
-  const dishes = D.cat.filter(c => c.org === S.org && c.type === 'dish').sort((a, b) => a.name.localeCompare(b.name, 'ru'));
+  const dishes = D.cat.filter(c => c.org === S.org && c.type === 'dish' && !c.archived).sort(byName);
   return `<div class="grp"><input type="hidden" name="gi" value="${i}">
     <div class="frow3"><div class="field"><label>Группа</label><input class="input" name="gn${i}" placeholder="Например: Первое" value="${esc(g.name)}"></div>
       <div class="field"><label>Правило</label><select class="input" name="gr${i}">${COMBO_RULES.map(([id, l]) => `<option value="${id}" ${id === g.rule ? 'selected' : ''}>${l}</option>`).join('')}</select></div>
@@ -482,8 +629,8 @@ function itemForm(row, isNew) {
   let pick;
   if (isNew) {
     const have = new Set(effectiveMenu(scopeForMenu()).map(r => r.item.cat));
-    const list = D.cat.filter(c => c.org === S.org && !have.has(c.id)).sort((a, b) => a.name.localeCompare(b.name, 'ru'));
-    pick = list.length ? `<div class="field"><label for="f-cat">Позиция из справочника</label><select class="input" id="f-cat" name="cat">${list.map(c => `<option value="${c.id}">${esc(c.name)} · ${catTypeName(c.type)} · ${rub(c.price)}/${esc(c.unit)}</option>`).join('')}</select></div>` : `<div class="note w" style="margin-bottom:14px">${ico('warn')}<span>Всё из справочника уже в этом меню. Добавьте новую позицию в разделе «Справочник».</span></div>`;
+    const list = D.cat.filter(c => c.org === S.org && !c.archived && !have.has(c.id)).sort(byName);
+    pick = list.length ? `<div class="field"><label for="f-cat">Позиция из справочника</label><select class="input" id="f-cat" name="cat">${list.map(c => `<option value="${c.id}">${esc(c.name)} · ${catTypeName(c.type)} · ${rub(c.price)}/${esc(c.unit)}</option>`).join('')}</select></div>` : `<div class="note w" style="margin-bottom:14px">${ico('warn')}<span>Всё из справочника уже в этом меню. Добавьте новую позицию в разделе «Справочники».</span></div>`;
   } else pick = `<div class="field"><span class="lbl">Позиция</span><div><b>${esc(itemName(it))}</b> <span class="muted">· в справочнике ${rub(cat ? cat.price : 0)}/${esc(cat ? cat.unit : '')}</span></div></div>`;
   const ownFields = own ? `<div class="frow"><div class="field"><label for="f-sec">Раздел</label><select class="input" id="f-sec" name="section">${SECTIONS.map(s => `<option ${s === it.section ? 'selected' : ''}>${s}</option>`).join('')}</select></div>
     <div class="field"><label for="f-coef" title="Сколько единицы справочника уходит на одну позицию меню: 100 г из килограмма = 0,1">Коэффициент</label><input class="input" id="f-coef" name="coef" inputmode="decimal" value="${it.coef}"></div></div>` : `<div class="note" style="margin-bottom:14px">${ico('info')}<span>Позиция пришла сверху (${esc(nameOf(row.from))}). Здесь можно поменять только цену, и только для «${esc(nameOf(scopeForMenu()))}».</span></div>`;
@@ -758,12 +905,12 @@ const A = {
   /* меню */
   'item-add'() {
     const sc = scopeForMenu();
-    if (!D.cat.some(c => c.org === S.org)) { toast('Сначала добавьте позиции в справочник'); return; }
+    if (!D.cat.some(c => c.org === S.org && !c.archived)) { toast('Сначала добавьте позиции в каталог'); return; }
     openModal({ title: 'Позиция в меню', body: itemForm(null, true), save: fd => {
       const cat = catById(fd.get('cat')), coef = num(fd.get('coef')), raw = String(fd.get('price')).trim(), price = raw === '' ? null : num(raw);
       if (!cat) { toast('Выберите позицию из справочника'); return false; }
       if (!(coef > 0) || (price !== null && !(price >= 0))) { toast('Проверьте коэффициент и цену'); return false; }
-      D.items.push({ id: uid('i'), scope: sc, cat: cat.id, coef, section: fd.get('section'), price });
+      D.items.push({ id: uid('i'), scope: sc, cat: cat.id, coef, section: fd.get('section'), price }); cat.hist = true;
       logAct(`В меню добавлена позиция «${cat.name}» (${rub(price ?? Math.round(cat.price * coef * 100) / 100)})`, sc, S.org);
     } });
   },
@@ -790,16 +937,61 @@ const A = {
     openModal({ title: 'Убрать «' + name + '» из меню?', label: 'Убрать', danger: true, body: '<p class="muted">Позиция пропадёт из меню на всех кассах ниже по структуре. В справочнике она останется.</p>', save: () => { D.items = D.items.filter(i => i.id !== id); D.over = D.over.filter(o => o.item !== id); logAct(`Из меню убрана позиция «${name}»`, sc, S.org); } });
   },
 
-  /* справочник */
-  'cat-add'() { openModal({ title: 'Новая позиция справочника', body: catForm({ name: '', print: '', type: 'dish', unit: 'порция', vat: 'Без НДС', price: '', barcodes: [], photo: '' }), save: fd => saveCat(fd, null) }); },
-  'cat-edit'(el) { const c = catById(el.dataset.id); openModal({ title: c.name, body: catForm(c), save: fd => saveCat(fd, c) }); },
+  /* справочники */
+  'cat-add'() { openModal({ title: 'Новая позиция', sheet: true, body: catForm({ name: '', print: '', type: 'dish', group: S.cgrp && S.cgrp !== 'none' ? S.cgrp : '', unit: D.units[0], pack: '', vat: D.vats[0], price: '', barcodes: [], photo: '', nutr: {}, tech: {} }, true), save: fd => saveCat(fd, null) }); },
+  'cat-edit'(el) { const c = catById(el.dataset.id); openModal({ title: c.name, sheet: true, body: catForm(c, false), save: fd => saveCat(fd, c) }); },
   'cat-del'(el) {
     const c = catById(el.dataset.id), used = catUsed(c.id), inCombo = D.combos.filter(x => x.groups.some(g => g.cats.includes(c.id))).length;
     const inHk = D.hk.filter(m => m.groups.some(g => g.items.includes(c.id))).length;
     if (inHk) { toast(`«${c.name}» лежит на горячих клавишах (режимов: ${inHk}). Сначала уберите её оттуда.`); return; }
     if (inCombo) { toast(`«${c.name}» входит в комплексы (${inCombo}). Сначала уберите её из комплексов.`); return; }
     if (used) { toast(`«${c.name}» стоит в меню (${used}). Сначала уберите её из меню.`); return; }
-    openModal({ title: 'Удалить «' + c.name + '»?', label: 'Удалить', danger: true, body: '<p class="muted">Позиция пропадёт из справочника. Действие нельзя отменить.</p>', save: () => { D.cat = D.cat.filter(x => x !== c); logAct(`Из справочника удалено «${c.name}»`, S.org, S.org); } });
+    if (c.hist) openModal({ title: 'Убрать «' + c.name + '» в архив?', label: 'В архив', danger: true, body: '<p class="muted">По позиции были продажи или она стояла в меню, поэтому удалить её нельзя. В архиве она нигде не подбирается, но остаётся в истории. Вернуть можно в любой момент: включите «Показать архивные».</p>', save: () => { c.archived = true; logAct(`Позиция «${c.name}» убрана в архив`, S.org, S.org); } });
+    else openModal({ title: 'Удалить «' + c.name + '»?', label: 'Удалить', danger: true, body: '<p class="muted">Позиция нигде не использовалась и пропадёт из каталога. Действие нельзя отменить.</p>', save: () => { D.cat = D.cat.filter(x => x !== c); logAct(`Из каталога удалено «${c.name}»`, S.org, S.org); } });
+  },
+  'cat-restore'(el) { const c = catById(el.dataset.id); c.archived = false; logAct(`Позиция «${c.name}» возвращена из архива`, S.org, S.org); closeModal(); save(); render(); },
+  'cat-goto'(el) { const s = el.dataset.id; closeModal(); S.page = 'company'; S.ctab = 'menu'; S.mtab = 'day'; S.node = isOrg(s) ? null : s; render(); },
+  cpage(el) { S.cpage = (S.cpage || 0) + +el.dataset.id; render(); },
+  gpick(el) { S.cgrp = el.dataset.id; render(); },
+  gfold(el) { const id = el.dataset.id; (S.gopen = S.gopen || {})[id] = !(S.gopen[id] ?? (!gById(id).parent || gAnc(S.cgrp).includes(id))); render(); },
+  ftab(el) {
+    const m = el.closest('.modal'), id = el.dataset.id;
+    m.querySelectorAll('.ftabs .tab').forEach(b => b.classList.toggle('on', b === el));
+    m.querySelectorAll('.fpane').forEach(p => p.classList.toggle('on', p.dataset.p === id));
+    grow();
+  },
+  'bc-add'() {
+    const inp = $('#f-bcnew'), v = inp.value.trim(), box = $('#f-bc'), list = box.value ? box.value.split(',') : [];
+    if (!v) { inp.focus(); return; }
+    if (!/^\d{8,14}$/.test(v)) { toast('Штрихкод — от 8 до 14 цифр'); inp.focus(); return; }
+    if (list.includes(v)) { toast('Этот штрихкод уже добавлен'); return; }
+    const dup = D.cat.find(x => x.org === S.org && x.barcodes.includes(v) && x.id !== (box.dataset.cat || ''));
+    if (dup) { toast('Такой штрихкод уже у «' + dup.name + '»'); return; }
+    list.push(v); box.value = list.join(','); $('#bclist').innerHTML = bcChips(list); inp.value = ''; inp.focus();
+  },
+  'bc-del'(el) { const box = $('#f-bc'), list = box.value.split(',').filter(x => x && x !== el.dataset.bc); box.value = list.join(','); $('#bclist').innerHTML = bcChips(list); },
+  'dict-add'(el) { const k = el.dataset.k; askName(DICT[k].addT, '', v => dictSet(k, null, v)); },
+  'dict-edit'(el) { const k = el.dataset.k, old = el.dataset.name; askName(DICT[k].editT, old, v => (v === old ? undefined : dictSet(k, old, v))); },
+  'dict-del'(el) {
+    const k = el.dataset.k, n = el.dataset.name, u = dictUse(k, n);
+    if (u) { toast('«' + n + '» используется (' + u + '). Сначала замените её у позиций.'); return; }
+    if (D[k].length < 2) { toast('Должна остаться хотя бы одна запись'); return; }
+    openModal({ title: 'Удалить «' + n + '»?', label: 'Удалить', danger: true, body: '<p class="muted">Запись нигде не используется. Действие нельзя отменить.</p>', save: () => { D[k] = D[k].filter(x => x !== n); logAct(DICT[k].editT + ': удалено «' + n + '»', S.org, S.org); } });
+  },
+  'pack-add'() { openModal({ title: 'Новая фасовка', body: packForm({ name: '', qty: '', unit: D.units[0] }), save: fd => savePack(fd, null) }); },
+  'pack-edit'(el) { const p = D.packs.find(x => x.id === el.dataset.id); openModal({ title: p.name, body: packForm(p), save: fd => savePack(fd, p) }); },
+  'pack-del'(el) {
+    const p = D.packs.find(x => x.id === el.dataset.id), u = D.cat.filter(c => c.pack === p.id).length;
+    if (u) { toast('Фасовка «' + p.name + '» стоит у позиций (' + u + '). Сначала уберите её у них.'); return; }
+    openModal({ title: 'Удалить «' + p.name + '»?', label: 'Удалить', danger: true, body: '<p class="muted">Фасовка нигде не используется. Действие нельзя отменить.</p>', save: () => { D.packs = D.packs.filter(x => x !== p); logAct('Удалена фасовка «' + p.name + '»', S.org, S.org); } });
+  },
+  'cg-add'(el) { openModal({ title: 'Новая категория', body: cgForm({ name: '', id: '' }, el.dataset.id), save: fd => saveCg(fd, null) }); },
+  'cg-edit'(el) { const g = gById(el.dataset.id); openModal({ title: g.name, body: cgForm(g, g.parent), save: fd => saveCg(fd, g) }); },
+  'cg-del'(el) {
+    const g = gById(el.dataset.id), n = D.cat.filter(c => c.group === g.id).length, kids = gKids(g.id).length;
+    if (kids) { toast('В «' + g.name + '» есть вложенные категории. Сначала удалите или перенесите их.'); return; }
+    if (n) { toast('В «' + g.name + '» есть позиции (' + n + '). Сначала перенесите их в другую категорию.'); return; }
+    openModal({ title: 'Удалить «' + g.name + '»?', label: 'Удалить', danger: true, body: '<p class="muted">Категория пуста. Действие нельзя отменить.</p>', save: () => { D.groups = D.groups.filter(x => x !== g); logAct('Удалена категория «' + g.name + '»', S.org, S.org); } });
   },
   /* переоценка */
   'rs-add'() { openModal({ title: 'Переоценка', sheet: true, label: 'Применить', body: rsForm(), save: fd => saveResched(fd) }); },
@@ -978,12 +1170,12 @@ function findIndex() {
   CTABS.forEach(([id, l, ic]) => add(l, 'Вкладка', 'Управление кассами', ic, '', () => { S.page = 'company'; S.ctab = id; }));
   MTABS.forEach(([id, l]) => add(l, 'Вкладка', 'Управление кассами › Меню', 'menu', '', () => { S.page = 'company'; S.ctab = 'menu'; S.mtab = id; }));
   RTABS.forEach(([id, l, ic]) => add(l, 'Вкладка', 'Отчёты и безопасность', ic, '', () => { S.page = 'reports'; S.rtab = id; }));
-  CAT_VIEWS.forEach(([id, l]) => add(l, 'Вкладка', 'Справочник', 'list', id === 'resched' ? 'цена цены изменить документ' : '', () => { S.page = 'catalog'; S.cview = id; }));
+  CAT_VIEWS.forEach(([id, l, ic]) => add(l, 'Справочник', 'Справочники', ic, ({ items: 'позиции блюда продукты товары номенклатура', resched: 'цена цены изменить документ', units: 'ед изм кг литр штука', vats: 'ндс налог ставка', packs: 'упаковка банка бутылка', groups: 'группы папки дерево' })[id], () => { S.page = 'catalog'; S.cview = id; }));
   add('Профили прав', 'Вкладка', 'Пользователи', 'users', 'роли доступ права', () => { S.page = 'users'; S.uTab = 'profiles'; });
   add('Сменить тему', 'Действие', 'Светлая и тёмная', 'sun', 'светлая тёмная оформление', () => A.theme());
   D.orgs.forEach(x => add(x.name, 'Организация', '', 'home', 'предприятие', () => { S.org = x.id; S.node = null; S.opened = {}; S.page = 'company'; }));
   D.nodes.filter(n => n.org === o).forEach(n => add(n.name, TYPE_LABEL[n.type], chain(n.id).slice(0, -1).map(nameOf).join(' › '), ICON_OF[n.type], n.type === 'kassa' ? 'касса кассы' : '', () => { S.page = S.page === 'reports' ? 'reports' : 'company'; S.node = n.id; }));
-  D.cat.filter(c => c.org === o).forEach(c => add(c.name, catTypeName(c.type), 'Справочник', 'list', (c.barcodes || []).join(' '), () => { S.page = 'catalog'; S.cview = 'items'; S.cq = c.name; S.ctype = ''; }));
+  D.cat.filter(c => c.org === o && !c.archived).forEach(c => add(c.name, catTypeName(c.type), 'Справочники › Каталог', 'list', (c.barcodes || []).join(' '), () => { S.page = 'catalog'; S.cview = 'items'; S.cq = c.name; S.ctype = ''; S.cgrp = ''; }));
   D.combos.filter(c => chain(c.scope).includes(o)).forEach(c => add(c.name, 'Комплекс', nameOf(c.scope), 'combo', 'бизнес-ланч', () => { S.page = 'company'; S.ctab = 'menu'; S.mtab = 'combo'; S.node = c.scope === o ? null : c.scope; }));
   D.hk.filter(m => chain(m.scope).includes(o)).forEach(m => add(m.name, 'Режим касс', nameOf(m.scope) + ' › Горячие клавиши', 'menu', 'кнопки', () => { S.page = 'company'; S.ctab = 'menu'; S.mtab = 'keys'; S.node = m.scope === o ? null : m.scope; S.hkMode = m.id; S.hkGrp = null; }));
   D.users.filter(u => u.org === o).forEach(u => add(u.name, 'Пользователь', '', 'users', 'кассир сотрудник', () => { S.page = 'users'; S.uTab = 'users'; }));
@@ -1046,7 +1238,7 @@ document.addEventListener('keydown', e => {
     if (e.key === 'Enter') { e.preventDefault(); if (FIND.shown[FIND.on]) findGo(FIND.shown[FIND.on]); return; }
   }
   if (e.key === 'Escape') { if ($('#modal').firstChild) closeModal(); else if (S.orgOpen) { S.orgOpen = false; render(); } }
-  if (e.key === 'Enter' && $('#mform') && e.target.matches('#mform input:not([type=checkbox])')) { e.preventDefault(); submitModal(); }
+  if (e.key === 'Enter' && $('#mform') && e.target.matches('#mform input:not([type=checkbox])')) { e.preventDefault(); if (e.target.id === 'f-bcnew') A['bc-add'](); else submitModal(); }
 });
 
 dueResched(); /* демо: сервера нет, поэтому сроки проверяет сама страница, при входе и раз в минуту */

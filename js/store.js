@@ -8,7 +8,7 @@
    комплексы (combos) и режимы горячих клавиш (hk): поле menu указывает на меню. */
 
 const STORE_KEY = 'asoft-mgr-v1';
-const ME = 'Ирина';
+let ME = 'Ирина'; /* имя того, от чьего лица сейчас работает сайт (меняется переключателем в шапке) */
 
 const SECTIONS = ['Первые блюда', 'Вторые блюда', 'Гарниры', 'Салаты', 'Выпечка', 'Напитки', 'Прочее'];
 const RIGHTS = [
@@ -203,6 +203,7 @@ function load() {
   if (!D.hk) D.hk = seedData().hk;
   initDict(D);
   if (!D.menus) { initMenus(); save(); }
+  if (!D.roles) { initRoles(); save(); }
 }
 
 /* Старая модель: позиции, комплексы и режимы жили на уровне структуры и наследовались вниз, а правки уровня лежали в over.
@@ -230,7 +231,20 @@ function initMenus() {
   }
 }
 function save() { try { localStorage.setItem(STORE_KEY, JSON.stringify(D)); } catch (_) {} }
-function resetData() { D = seedData(); initMenus(); save(); }
+/* Доступ к сайту: роль = область (какие места видны; пусто = вся компания) + уровень на каждом разделе: нет / просмотр / правка */
+const SECS = [['overview', 'Обзор'], ['company', 'Управление кассами'], ['catalog', 'Справочники'], ['users', 'Пользователи'], ['reports', 'Отчёты и безопасность']];
+const ACCESS = [['none', 'Нет доступа'], ['view', 'Просмотр'], ['edit', 'Просмотр и правка']];
+function initRoles() {
+  const all = (v) => Object.fromEntries(SECS.map(([id]) => [id, v]));
+  D.roles = [
+    { id: 'r_adm', name: 'Администратор', admin: true, nodes: [], perms: all('edit') },
+    { id: 'r_ser', name: 'Менеджер Серова', admin: false, nodes: ['u_ser'], perms: { ...all('none'), overview: 'view', company: 'edit', catalog: 'view' } },
+    { id: 'r_two', name: 'Менеджер Красноуральска и Алтая', admin: false, nodes: ['u_kr', 'u_alt'], perms: { ...all('none'), overview: 'view', company: 'edit', catalog: 'view', reports: 'view' } },
+    { id: 'r_acc', name: 'Бухгалтер', admin: false, nodes: [], perms: { ...all('none'), overview: 'view', reports: 'view' } },
+  ];
+  D.staff = [{ id: 'sf1', name: 'Ирина', role: 'r_adm' }, { id: 'sf2', name: 'Сергей', role: 'r_ser' }, { id: 'sf3', name: 'Марина', role: 'r_two' }, { id: 'sf4', name: 'Ольга', role: 'r_acc' }];
+}
+function resetData() { D = seedData(); initMenus(); initRoles(); save(); }
 const uid = p => p + Math.random().toString(36).slice(2, 8);
 
 /* ---------- справочник: продукты, полуфабрикаты, блюда ---------- */
@@ -252,6 +266,8 @@ function chain(id) { // от организации вниз до узла вк�
   return n ? chain(n.parent).concat(id) : [];
 }
 const related = (a, b) => chain(a).includes(b) || chain(b).includes(a);
+/* кассы, которые видит текущая роль: отчёты и обзор считают только их */
+const mineK = id => kassasUnder(id).filter(k => okNode(k.id));
 function kassasUnder(id) {
   if (isOrg(id)) return D.nodes.filter(n => n.type === 'kassa' && n.org === id);
   const n = nodeById(id);
@@ -360,7 +376,7 @@ const it = menu.length ? menu[Math.floor(r() * menu.length)] : null;
 }
 function secEvents(scope, period) {
   const days = periodDays(period);
-  return kassasUnder(scope).flatMap(k => days.flatMap(d => secDay(k, d))).sort((a, b) => b.t - a.t);
+  return mineK(scope).flatMap(k => days.flatMap(d => secDay(k, d))).sort((a, b) => b.t - a.t);
 }
 
 /* ---------- журнал ---------- */
@@ -388,7 +404,7 @@ function daySales(kassaId, date) {
   return { checks, sum, card, qr, cash: sum - card - qr };
 }
 function salesFor(scope, period) {
-  const days = periodDays(period), ks = kassasUnder(scope), n = nodeById(scope);
+  const days = periodDays(period), ks = mineK(scope), n = nodeById(scope);
   const tot = { checks: 0, sum: 0, cash: 0, card: 0, qr: 0 }, groups = new Map();
   const depth = chain(scope).length;
   const add = (a, b) => { for (const k of ['checks', 'sum', 'cash', 'card', 'qr']) a[k] += b[k]; };

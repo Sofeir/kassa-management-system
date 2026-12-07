@@ -24,12 +24,26 @@ if (!['overview', 'company', 'catalog', 'users', 'reports'].includes(S.page)) S.
 if (!['structure', 'kassas', 'menu', 'ads', 'tpls'].includes(S.ctab)) S.ctab = 'structure'; /* «Пользователи» и «Шаблоны» теперь отдельные пункты меню */
 /* выбранное место при входе: вся организация; раскрытое в списке мест живёт только в сеансе */
 S.opened = {}; S.node = null;
-function saveUI() { try { localStorage.setItem(UI_KEY, JSON.stringify({ org: S.org, page: S.page, node: S.node, period: S.period, uTab: S.uTab, ctab: S.ctab, mtab: S.mtab, menu: S.menu, rtab: S.rtab, secType: S.secType, secWho: S.secWho, secNew: S.secNew })); } catch (_) {} }
+function saveUI() { try { localStorage.setItem(UI_KEY, JSON.stringify({ as: S.as, org: S.org, page: S.page, node: S.node, period: S.period, uTab: S.uTab, ctab: S.ctab, mtab: S.mtab, menu: S.menu, rtab: S.rtab, secType: S.secType, secWho: S.secWho, secNew: S.secNew })); } catch (_) {} }
 function fixState() {
-  if (!orgById(S.org)) S.org = D.orgs[0].id;
+  if (!D.staff.some(x => x.id === S.as)) S.as = D.staff[0].id;
+  ME = staffNow().name;
+  const orgs = D.orgs.filter(o => seeNode(o.id));
+  if (!orgById(S.org) || !seeNode(S.org)) S.org = (orgs[0] || D.orgs[0]).id;
   if (S.node && (!nodeById(S.node) || nodeById(S.node).org !== S.org)) S.node = null;
+  if (!okNode(S.node || S.org)) S.node = firstNode(S.org);
+  if (can(S.page) === 'none') S.page = (PAGES.find(p => can(p[0]) !== 'none') || PAGES[0])[0];
 }
 const scope = () => S.node || S.org;
+/* ---------- права: кто сейчас работает и что ему можно ---------- */
+const staffNow = () => D.staff.find(x => x.id === S.as) || D.staff[0];
+const roleNow = () => D.roles.find(r => r.id === staffNow().role) || D.roles[0];
+const can = sec => { const r = roleNow(); return r.admin ? 'edit' : (r.perms[sec] || 'none'); };
+const RO = () => can(S.page) !== 'edit';
+const scopeIds = () => { const r = roleNow(); return r.admin || !r.nodes.length ? null : r.nodes; };
+const okNode = id => { const s = scopeIds(); return !s || chain(id).some(x => s.includes(x)); }; /* место входит в область роли */
+const seeNode = id => okNode(id) || (scopeIds() || []).some(x => chain(x).includes(id)); /* место или его предок */
+const firstNode = o => { const l = D.nodes.filter(n => n.org === o && okNode(n.id)).sort((a, b) => chain(a.id).length - chain(b.id).length); return l.length ? l[0].id : null; };
 const myOrg = () => orgById(S.org);
 
 const PAGES = [['overview', 'Обзор', 'home'], ['company', 'Управление кассами', 'tree'], ['catalog', 'Справочники', 'list'], ['users', 'Пользователи', 'users'], ['reports', 'Отчёты и безопасность', 'shield']];
@@ -42,7 +56,7 @@ function render() {
   fixState();
   const page = PAGES.find(p => p[0] === S.page) || PAGES[0];
   const ft = $('.ctree'), fs = ft ? ft.scrollTop : 0, keep = RS_KEEP ? [($('.content') || {}).scrollTop, ($('.rslist') || {}).scrollTop] : null; RS_KEEP = false;
-  $('#app').innerHTML = `<div class="app">${sidebar()}<div class="main"><div class="top"><strong style="font-size:18px">${page[1]}</strong><span class="grow"></span><span class="chip">${ico('info', 'x')} Тестовая версия · данные демонстрационные</span><span class="muted">${esc(ME)}</span></div><div class="content">${pageHtml()}</div></div></div>${flyout()}`;
+  $('#app').innerHTML = `<div class="app${RO() ? ' ro' : ''}">${sidebar()}<div class="main"><div class="top"><strong style="font-size:18px">${page[1]}</strong><span class="grow"></span><span class="chip">${ico('info', 'x')} Тестовая версия · данные демонстрационные</span>${RO() ? `<span class="chip ro">${ico('eye', 'x')} Только просмотр</span>` : ''}<select class="input asel" data-chg="as" aria-label="Работать как">${D.staff.map(x => `<option value="${x.id}" ${x.id === staffNow().id ? 'selected' : ''}>${esc(x.name)}</option>`).join('')}</select></div><div class="content">${pageHtml()}</div></div></div>${flyout()}`;
   const f2 = $('.ctree'); if (f2) f2.scrollTop = fs;
   if (keep) { if ($('.content') && keep[0]) $('.content').scrollTop = keep[0]; if ($('.rslist') && keep[1]) $('.rslist').scrollTop = keep[1]; }
   saveUI();
@@ -55,7 +69,7 @@ function sidebar() {
     <div class="orgsw">
       <button class="orgbtn ${S.orgOpen ? 'open' : ''}" data-act="orgmenu" aria-haspopup="dialog" aria-expanded="${S.orgOpen}" title="Организация: ${esc(myOrg().name)}">${ico('home')}<span class="t"><b>${esc(myOrg().name)}</b></span>${ico('chev')}</button>
     </div>
-    ${PAGES.map(([id, label, ic]) => `<button class="nav ${S.page === id ? 'on' : ''}" data-act="nav" data-id="${id}" title="${label}">${ico(ic)}<span class="lbl-t">${label}</span></button>` + (id === 'catalog' && S.page === 'catalog' ? `<div class="subnav">${CAT_VIEWS.map(([v, l, i2]) => `<button class="nav ${catView() === v ? 'on' : ''}" data-act="tab" data-key="cview" data-id="${v}">${ico(i2)}<span class="lbl-t">${l}</span></button>`).join('')}</div>` : '')).join('')}
+    ${PAGES.filter(p => can(p[0]) !== 'none').map(([id, label, ic]) => `<button class="nav ${S.page === id ? 'on' : ''}" data-act="nav" data-id="${id}" title="${label}">${ico(ic)}<span class="lbl-t">${label}</span></button>` + (id === 'catalog' && S.page === 'catalog' ? `<div class="subnav">${CAT_VIEWS.map(([v, l, i2]) => `<button class="nav ${catView() === v ? 'on' : ''}" data-act="tab" data-key="cview" data-id="${v}">${ico(i2)}<span class="lbl-t">${l}</span></button>`).join('')}</div>` : '')).join('')}
     <div class="grow"></div>
     <div class="side-foot">
       <button class="nav small find" data-act="find" title="Навигация по сайту (Ctrl+K)">${ico('search')}<span class="lbl-t">Навигация по сайту</span></button>
@@ -69,23 +83,23 @@ function sidebar() {
 function flyout() {
   if (!S.orgOpen) return '';
   return `<div class="flyout" role="dialog" aria-label="Организация">
-    ${D.orgs.map(o => `<button class="orgrow ${o.id === S.org ? 'on' : ''}" data-act="org" data-id="${o.id}">${o.id === S.org ? ico('check') : '<span class="sp"></span>'}<span class="nm">${esc(o.name)}</span><span class="cnt">${kassasUnder(o.id).length}</span></button>`).join('')}
-    <button class="orgrow add" data-act="neworg">${ico('plus')}Добавить организацию</button></div>`;
+    ${D.orgs.filter(o => seeNode(o.id)).map(o => `<button class="orgrow ${o.id === S.org ? 'on' : ''}" data-act="org" data-id="${o.id}">${o.id === S.org ? ico('check') : '<span class="sp"></span>'}<span class="nm">${esc(o.name)}</span><span class="cnt">${kassasUnder(o.id).filter(k => okNode(k.id)).length}</span></button>`).join('')}
+    ${roleNow().admin ? `<button class="orgrow add" data-act="neworg">${ico('plus')}Добавить организацию</button>` : ''}</div>`;
 }
 
 /* Постоянное дерево внутри страницы: организация → подразделение → столовая → касса. Клик по месту меняет содержимое вкладок. */
 function tree() {
   const sel = scope(), path = chain(sel);
-  const rows = (pid, d) => children(pid).map(n => {
-    const kids = children(n.id).length, open = kids && (S.opened[n.id] ?? path.includes(n.id));
-    const right = n.type === 'kassa' ? `<span class="dot ${ST[statusOf(n)][0]}" title="${ST[statusOf(n)][1]}"></span>` : `<span class="cnt">${kassasUnder(n.id).length}</span>`;
-    return `<div class="tn d${d} ${sel === n.id ? 'on' : ''}" data-act="pick" data-id="${n.id}">
+  const rows = (pid, d) => children(pid).filter(n => seeNode(n.id)).map(n => {
+    const kids = children(n.id).filter(c => seeNode(c.id)).length, open = kids && (S.opened[n.id] ?? path.includes(n.id));
+    const right = n.type === 'kassa' ? `<span class="dot ${ST[statusOf(n)][0]}" title="${ST[statusOf(n)][1]}"></span>` : `<span class="cnt">${kassasUnder(n.id).filter(k => okNode(k.id)).length}</span>`;
+    return `<div class="tn d${d} ${sel === n.id ? 'on' : ''} ${okNode(n.id) ? '' : 'dim'}" ${okNode(n.id) ? `data-act="pick" data-id="${n.id}"` : ''}>
       <button class="fold ${kids ? '' : 'none'} ${open ? '' : 'shut'}" data-act="fold" data-id="${n.id}" aria-label="Свернуть или развернуть">${ico('chev')}</button>
       ${ico(ICON_OF[n.type])}<span class="nm">${esc(n.name)}</span>${right}</div>` + (open ? rows(n.id, d + 1) : '');
   }).join('');
   return `<nav class="ctree" aria-label="Дерево касс">
     <div class="ct-h"><button class="ibtn" data-act="tree-toggle" title="Свернуть дерево" aria-label="Свернуть дерево">${ico('chev', 'back')}</button></div>
-    <div class="tn root ${sel === S.org ? 'on' : ''}" data-act="pick" data-id="${S.org}">${ico('home')}<span class="nm">${esc(myOrg().name)}</span><span class="cnt">${kassasUnder(S.org).length}</span></div>
+    <div class="tn root ${sel === S.org ? 'on' : ''} ${okNode(S.org) ? '' : 'dim'}" ${okNode(S.org) ? `data-act="pick" data-id="${S.org}"` : ''}>${ico('home')}<span class="nm">${esc(myOrg().name)}</span><span class="cnt">${kassasUnder(S.org).filter(k => okNode(k.id)).length}</span></div>
     ${rows(S.org, 1)}</nav>`;
 }
 
@@ -418,7 +432,7 @@ function pUsersPage() { const [acts, body] = pUsers(); return pane(head('Пол�
 
 /* ---------- Обзор ---------- */
 function pOverview() {
-  const sc = S.org, s = salesFor(sc, 'today'), ks = kassasUnder(sc);
+  const sc = S.org, s = salesFor(sc, 'today'), ks = mineK(sc);
   const on = ks.filter(k => statusOf(k) === 'online').length, quiet = ks.filter(k => statusOf(k) !== 'online').length;
   const fnWarn = ks.map(k => ({ k, days: Math.ceil((Date.parse(k.eq.kkt.fnTill) - Date.now()) / 864e5) })).filter(x => x.days <= 30).sort((a, b) => a.days - b.days);
   const max = Math.max(1, ...s.rows.map(r => r.sum));
@@ -696,7 +710,8 @@ function saveHkGroup(fd, gid) {
 /* ---------- Пользователи и профили ---------- */
 function pUsers() {
   const sc = S.org;
-  const tabs = `<div class="seg"><button class="${S.uTab === 'users' ? 'on' : ''}" data-act="utab" data-id="users">Пользователи</button><button class="${S.uTab === 'profiles' ? 'on' : ''}" data-act="utab" data-id="profiles">Профили прав</button></div>`;
+  const tabs = `<div class="seg"><button class="${S.uTab === 'users' ? 'on' : ''}" data-act="utab" data-id="users">Пользователи</button><button class="${S.uTab === 'profiles' ? 'on' : ''}" data-act="utab" data-id="profiles">Профили прав</button><button class="${S.uTab === 'access' ? 'on' : ''}" data-act="utab" data-id="access">Доступ к сайту</button></div>`;
+  if (S.uTab === 'access') return pAccess(tabs);
   if (S.uTab === 'profiles') {
     const ps = D.profiles.filter(p => p.org === S.org);
     return [`<button class="btn p" data-act="prof-add">${ico('plus')}Профиль</button>`, `${tabs}
@@ -712,6 +727,55 @@ function pUsers() {
       return `<tr><td><b>${esc(u.name)}</b></td><td>${p ? `<span class="tag i">${esc(p.name)}</span>` : '—'}</td><td class="muted">${u.access.length ? esc(u.access.map(nameOf).join(', ')) : 'нет допуска'}</td><td class="muted">••••</td>
         <td class="acts"><button class="ibtn" data-act="user-edit" data-id="${u.id}" title="Изменить">${ico('pencil')}</button><button class="ibtn bad" data-act="user-del" data-id="${u.id}" title="Удалить">${ico('trash')}</button></td></tr>`;
     }).join('')}</table>` : '<div class="empty">В этой части структуры пользователей нет.</div>'}</div>`];
+}
+
+/* ---------- Доступ к сайту: роли и сотрудники ---------- */
+const roleScope = r => r.admin ? 'Всё' : r.nodes.length ? r.nodes.map(nameOf).join(', ') : 'Вся компания';
+function pAccess(tabs) {
+  const lvl = { view: 'просмотр', edit: 'правка' };
+  const roles = D.roles.map(r => {
+    const tags = SECS.filter(([id]) => r.admin || r.perms[id] !== 'none' && r.perms[id]).map(([id, l]) => `<span class="tag ${r.admin || r.perms[id] === 'edit' ? 'n' : 'i'}">${l} · ${r.admin ? 'правка' : lvl[r.perms[id]]}</span>`).join('');
+    return `<div class="prof"><h4>${esc(r.name)}</h4><div class="muted">Видит: <b>${esc(roleScope(r))}</b> · сотрудников: ${D.staff.filter(x => x.role === r.id).length}</div>
+      <div class="rights">${tags || '<span class="muted">Ничего не видит</span>'}</div>
+      <div style="display:flex;gap:6px;margin-top:auto"><button class="btn sm" data-act="role-edit" data-id="${r.id}">${ico('pencil')}Изменить</button><button class="btn sm bad" data-act="role-del" data-id="${r.id}" aria-label="Удалить роль">${ico('trash')}</button></div></div>`;
+  }).join('');
+  const staff = `<div class="card flush"><table><tr><th>Сотрудник</th><th>Роль</th><th>Видит</th><th class="acts"></th></tr>${D.staff.map(x => {
+    const r = D.roles.find(r => r.id === x.role);
+    return `<tr><td><b>${esc(x.name)}</b>${x.id === staffNow().id ? ' <span class="tag n">сейчас вы</span>' : ''}</td><td>${r ? `<span class="tag i">${esc(r.name)}</span>` : '—'}</td><td class="muted">${r ? esc(roleScope(r)) : '—'}</td>
+      <td class="acts"><button class="ibtn" data-act="staff-edit" data-id="${x.id}" title="Изменить" aria-label="Изменить">${ico('pencil')}</button><button class="ibtn bad" data-act="staff-del" data-id="${x.id}" title="Удалить" aria-label="Удалить">${ico('trash')}</button></td></tr>`;
+  }).join('')}</table></div>`;
+  return [`<button class="btn" data-act="staff-add">${ico('plus')}Сотрудник</button><button class="btn p" data-act="role-add">${ico('plus')}Роль</button>`, `${tabs}
+    <div class="note">${ico('info')}<span>Роль решает, какие места человек видит (город, столовую, одну кассу; пусто — вся компания) и что делает в каждом разделе: ничего, только смотрит или ещё и правит. Чтобы проверить роль, выберите сотрудника в списке вверху справа.</span></div>
+    <div class="profs">${roles}</div><h3 class="sech">Сотрудники сайта</h3>${staff}`];
+}
+function roleForm(r) {
+  const chk = (n, ind) => `<label class="chk ind${ind}"><input type="checkbox" name="sc" value="${n.id}" ${r.nodes.includes(n.id) ? 'checked' : ''}>${ico(ICON_OF[n.type || 'org'] || 'home')}<span>${esc(n.name)}</span></label>`;
+  const walk = (pid, d) => children(pid).map(n => chk(n, d) + walk(n.id, d + 1)).join('');
+  const orgs = D.orgs.map(o => chk({ id: o.id, name: o.name, type: 'org' }, 0) + walk(o.id, 1)).join('');
+  const perms = SECS.map(([id, l]) => `<div class="prow"><span>${l}</span><select class="input" name="p_${id}" aria-label="${l}">${ACCESS.map(([v, t]) => `<option value="${v}" ${(r.perms[id] || 'none') === v ? 'selected' : ''}>${t}</option>`).join('')}</select></div>`).join('');
+  return `<div class="field"><label for="f-name">Название роли</label><input class="input" id="f-name" name="name" required value="${esc(r.name)}"></div>
+    <label class="chk"><input type="checkbox" name="admin" ${r.admin ? 'checked' : ''}><span>Администратор: видит всё и правит всё (остальное ниже не учитывается)</span></label>
+    <div class="field"><span class="lbl">Что можно в каждом разделе</span><div class="perms">${perms}</div></div>
+    <div class="field"><span class="lbl">Какие места видны</span><div class="checks tree">${orgs}</div><span class="hint">Отметьте город, столовую или кассу. Ничего не отмечено — видна вся компания.</span></div>`;
+}
+function saveRole(fd, r) {
+  const name = String(fd.get('name')).trim();
+  if (!name) { toast('Введите название роли'); return false; }
+  const perms = Object.fromEntries(SECS.map(([id]) => [id, String(fd.get('p_' + id) || 'none')]));
+  const picked = fd.getAll('sc'), nodes = picked.filter(id => !chain(id).slice(0, -1).some(x => picked.includes(x))); /* вложенное внутри отмеченного не храним */
+  const x = { name, admin: fd.has('admin'), nodes, perms };
+  if (r) { Object.assign(r, x); logAct(`Изменена роль «${name}»`, S.org, S.org); }
+  else { D.roles.push({ id: uid('r'), ...x }); logAct(`Создана роль «${name}»`, S.org, S.org); }
+}
+function staffForm(x) {
+  return `<div class="field"><label for="f-name">Имя</label><input class="input" id="f-name" name="name" required value="${esc(x.name)}"></div>
+    <div class="field"><label for="f-role">Роль</label><select class="input" id="f-role" name="role">${D.roles.map(r => `<option value="${r.id}" ${r.id === x.role ? 'selected' : ''}>${esc(r.name)}</option>`).join('')}</select></div>`;
+}
+function saveStaff(fd, x) {
+  const name = String(fd.get('name')).trim();
+  if (!name) { toast('Введите имя'); return false; }
+  if (x) { x.name = name; x.role = fd.get('role'); logAct(`Изменён сотрудник сайта «${name}»`, S.org, S.org); }
+  else { D.staff.push({ id: uid('sf'), name, role: fd.get('role') }); logAct(`Добавлен сотрудник сайта «${name}»`, S.org, S.org); }
 }
 
 function userForm(u) {
@@ -867,6 +931,7 @@ function pJournal() {
 /* ---------- окна ---------- */
 let mSave = null;
 function openModal({ title, body, save, label = 'Сохранить', sheet = false, danger = false }) {
+  if (RO()) save = null; /* только просмотр: окно без кнопки «Сохранить» */
   mSave = save;
   /* sheet = форма с длинным содержимым: то же окно по центру, только шире */
   $('#modal').innerHTML = `<div class="veil"><div class="modal ${sheet ? 'wide' : ''}" role="dialog" aria-modal="true" aria-label="${esc(title)}">
@@ -1131,6 +1196,21 @@ const A = {
   },
   'user-edit'(el) { const u = D.users.find(u => u.id === el.dataset.id); openModal({ title: u.name, body: userForm(u), save: fd => saveUser(fd, u) }); },
   'user-del'(el) { const u = D.users.find(u => u.id === el.dataset.id); openModal({ title: 'Удалить «' + u.name + '»?', label: 'Удалить', danger: true, body: '<p class="muted">Он больше не сможет войти ни на одну кассу.</p>', save: () => { D.users = D.users.filter(x => x !== u); logAct(`Удалён пользователь «${u.name}»`, S.org, S.org); } }); },
+  'role-add'() { openModal({ title: 'Новая роль', sheet: true, body: roleForm({ name: '', admin: false, nodes: [], perms: { overview: 'view' } }), save: fd => saveRole(fd, null) }); },
+  'role-edit'(el) { const r = D.roles.find(r => r.id === el.dataset.id); openModal({ title: 'Роль «' + r.name + '»', sheet: true, body: roleForm(r), save: fd => saveRole(fd, r) }); },
+  'role-del'(el) {
+    const r = D.roles.find(r => r.id === el.dataset.id), used = D.staff.filter(x => x.role === r.id).length;
+    if (used) { toast(`Роль назначена сотрудникам: ${used}. Сначала смените им роль.`); return; }
+    if (r.admin && D.roles.filter(x => x.admin).length < 2) { toast('Нельзя удалить единственного администратора'); return; }
+    openModal({ title: 'Удалить роль «' + r.name + '»?', label: 'Удалить', danger: true, body: '<p class="muted">Роль никому не назначена.</p>', save: () => { D.roles = D.roles.filter(x => x !== r); logAct(`Удалена роль «${r.name}»`, S.org, S.org); } });
+  },
+  'staff-add'() { openModal({ title: 'Новый сотрудник сайта', body: staffForm({ name: '', role: D.roles[D.roles.length - 1].id }), save: fd => saveStaff(fd, null) }); },
+  'staff-edit'(el) { const x = D.staff.find(x => x.id === el.dataset.id); openModal({ title: x.name, body: staffForm(x), save: fd => saveStaff(fd, x) }); },
+  'staff-del'(el) {
+    const x = D.staff.find(x => x.id === el.dataset.id);
+    if (x.id === staffNow().id) { toast('Себя удалить нельзя: выберите вверху другого сотрудника'); return; }
+    openModal({ title: 'Удалить «' + x.name + '»?', label: 'Удалить', danger: true, body: '<p class="muted">Он больше не сможет войти на сайт.</p>', save: () => { D.staff = D.staff.filter(s => s !== x); logAct(`Удалён сотрудник сайта «${x.name}»`, S.org, S.org); } });
+  },
   'prof-add'() { openModal({ title: 'Новый профиль', body: profForm({ name: '', rights: ['sale'] }), save: fd => saveProf(fd, null) }); },
   'prof-edit'(el) { const p = D.profiles.find(p => p.id === el.dataset.id); openModal({ title: 'Профиль «' + p.name + '»', body: profForm(p), save: fd => saveProf(fd, p) }); },
   'prof-del'(el) {
@@ -1301,7 +1381,11 @@ document.addEventListener('click', e => {
   if (e.target.classList.contains('veil')) { closeModal(); return; }
   if (S.orgOpen && !e.target.closest('.flyout') && !e.target.closest('[data-act="orgmenu"]')) { S.orgOpen = false; render(); }
   const el = e.target.closest('[data-act]');
-  if (el && A[el.dataset.act]) A[el.dataset.act](el);
+  if (!el || !A[el.dataset.act]) return;
+  if (!RO()) { A[el.dataset.act](el); return; }
+  /* только просмотр: действие может открыть окно или перейти, но данные менять не вправе; если изменило, откатываем */
+  const snap = JSON.stringify(D); A[el.dataset.act](el);
+  if (JSON.stringify(D) !== snap) { D = JSON.parse(snap); save(); render(); toast('Только просмотр: правка этого раздела вам не разрешена'); }
 });
 /* фото позиции: уменьшаем до 240 px по длинной стороне и храним как JPEG прямо в данных */
 document.addEventListener('change', e => {

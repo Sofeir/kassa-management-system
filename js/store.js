@@ -3,8 +3,9 @@
    Настоящие данные придут из центральной БД (PostgreSQL, делает Ваня). Здесь только то, что нужно показать интерфейс.
 
    Структура: организация (org) → подразделение (unit) → столовая (hall, группа касс) → касса (kassa).
-   Меню задаётся на организацию, подразделение или столовую, но не на одну кассу.
-   Позиция (items) живёт на своём уровне (scope), нижний уровень может поменять цену или скрыть позицию (over). */
+   Меню (menus) — самостоятельные объекты: «Меню №1», «Меню №2». К меню привязаны места (nodes): организация, подразделение,
+   столовая или одна касса. Касса получает ближайшее меню вверх по структуре от неё самой. У меню свои позиции (items),
+   комплексы (combos) и режимы горячих клавиш (hk): поле menu указывает на меню. */
 
 const STORE_KEY = 'asoft-mgr-v1';
 const ME = 'Ирина';
@@ -200,9 +201,35 @@ function load() {
   if (!D.resched) D.resched = [];
   if (!D.hk) D.hk = seedData().hk;
   initDict(D);
+  if (!D.menus) { initMenus(); save(); }
+}
+
+/* Старая модель: позиции, комплексы и режимы жили на уровне структуры и наследовались вниз, а правки уровня лежали в over.
+   Новая: для каждого такого уровня создаётся меню с уже собранным составом, и привязывается к этому месту. Кассам достаётся то же, что видели раньше. */
+function initMenus() {
+  if (D.menus) return;
+  const old = { items: D.items, over: D.over || [], combos: D.combos, hk: D.hk };
+  const scopes = [...new Set([...old.items, ...old.over, ...old.combos, ...old.hk].map(x => x.scope))]
+    .filter(sc => isOrg(sc) || nodeById(sc)).sort((a, b) => chain(a).length - chain(b).length);
+  D.menus = []; D.items = []; D.combos = []; D.hk = []; delete D.over;
+  const count = {};
+  for (const sc of scopes) {
+    const org = isOrg(sc) ? sc : nodeById(sc).org, ch = chain(sc);
+    const m = { id: uid('m'), org, name: 'Меню №' + (count[org] = (count[org] || 0) + 1), nodes: [sc] };
+    D.menus.push(m);
+    const rows = new Map();
+    for (const s of ch) {
+      old.items.filter(i => i.scope === s).forEach(i => rows.set(i.id, { ...i }));
+      old.over.filter(o => o.scope === s).forEach(o => { const r = rows.get(o.item); if (!r) return; if (o.price != null) r.price = o.price; if (o.hidden != null) r.hidden = o.hidden; });
+    }
+    rows.forEach(r => { if (!r.hidden) D.items.push({ id: uid('i'), menu: m.id, cat: r.cat, coef: r.coef, section: r.section, price: r.price }); });
+    old.combos.filter(c => ch.includes(c.scope)).forEach(c => D.combos.push({ id: uid('cb'), menu: m.id, name: c.name, price: c.price, groups: c.groups.map(g => ({ ...g, id: uid('g'), cats: [...g.cats] })) }));
+    const all = old.hk.filter(h => ch.includes(h.scope)), replaced = new Set(all.map(h => h.from));
+    all.filter(h => !replaced.has(h.id)).forEach(h => D.hk.push({ id: uid('hk'), menu: m.id, name: h.name, groups: h.groups.map(g => ({ id: uid('hg'), name: g.name, items: [...g.items] })) }));
+  }
 }
 function save() { try { localStorage.setItem(STORE_KEY, JSON.stringify(D)); } catch (_) {} }
-function resetData() { D = seedData(); save(); }
+function resetData() { D = seedData(); initMenus(); save(); }
 const uid = p => p + Math.random().toString(36).slice(2, 8);
 
 /* ---------- справочник: продукты, полуфабрикаты, блюда ---------- */
@@ -238,42 +265,29 @@ const TYPE_LABEL = { org: 'Организация', unit: 'Подразделе�
 const typeOf = id => isOrg(id) ? 'org' : (nodeById(id) || {}).type;
 function pathNames(id) { return chain(id).map(nameOf); }
 
-/* ---------- меню с наследованием ---------- */
-// skipOverAt: не учитывать правки этого уровня (нужно, чтобы узнать «базовую» цену)
-function effectiveMenu(scopeId, skipOverAt) {
-  const scope = hallOf(scopeId);
-  const map = new Map();
-  for (const sc of chain(scope)) {
-    for (const it of D.items.filter(i => i.scope === sc)) {
-      map.set(it.id, { item: it, price: itemPrice(it), from: sc, priceFrom: sc, hidden: false, hiddenFrom: null });
-    }
-    if (sc === skipOverAt) continue;
-    for (const o of D.over.filter(o => o.scope === sc)) {
-      const r = map.get(o.item);
-      if (!r) continue;
-      if (o.price != null) { r.price = o.price; r.priceFrom = sc; }
-      if (o.hidden != null) { r.hidden = o.hidden; r.hiddenFrom = o.hidden ? sc : null; }
-    }
-  }
-  return [...map.values()].sort((a, b) => SECTIONS.indexOf(a.item.section) - SECTIONS.indexOf(b.item.section) || itemName(a.item).localeCompare(itemName(b.item), 'ru'));
+/* ---------- меню-объекты ---------- */
+const menuById = id => D.menus.find(m => m.id === id);
+const byMenuName = (a, b) => a.name.localeCompare(b.name, 'ru', { numeric: true });
+// меню места: ближайшая привязка от места вверх по структуре (сама касса, столовая, подразделение, организация)
+function menuOf(id) {
+  for (const x of chain(id).reverse()) { const m = D.menus.find(m => m.nodes.includes(x)); if (m) return m; }
+  return null;
 }
-/* комплексы наследуются сверху вниз так же, как меню */
+const menuKassas = m => D.nodes.filter(k => k.type === 'kassa' && k.org === m.org && menuOf(k.id) === m);
+// какие меню видны на месте: меню его касс и меню, которые пока нигде не применены
+function menusHere(id) {
+  const org = isOrg(id) ? id : nodeById(id).org, used = new Set(kassasUnder(id).map(k => menuOf(k.id)));
+  return D.menus.filter(m => m.org === org && (used.has(m) || !menuKassas(m).length)).sort(byMenuName);
+}
+function menuRows(menuId) {
+  return D.items.filter(i => i.menu === menuId).map(item => ({ item, price: itemPrice(item) }))
+    .sort((a, b) => SECTIONS.indexOf(a.item.section) - SECTIONS.indexOf(b.item.section) || itemName(a.item).localeCompare(itemName(b.item), 'ru'));
+}
+/* комплексы и режимы горячих клавиш принадлежат своему меню; первый режим в списке включается при входе кассира */
 const COMBO_RULES = [['exact', 'ровно'], ['min', 'не меньше'], ['max', 'не больше']];
 const ruleText = g => `${(COMBO_RULES.find(r => r[0] === g.rule) || COMBO_RULES[0])[1]} ${g.n}`;
-const combosFor = scopeId => { const ch = chain(hallOf(scopeId)); return D.combos.filter(c => ch.includes(c.scope)).sort((a, b) => ch.indexOf(a.scope) - ch.indexOf(b.scope) || a.name.localeCompare(b.name, 'ru')); };
-/* режимы горячих клавиш наследуются сверху вниз; первый в списке включается при входе кассира */
-/* режим, правленный ниже по структуре, — копия с полем from: на своём уровне она заменяет оригинал */
-const hkFor = scopeId => {
-  const ch = chain(hallOf(scopeId)), all = D.hk.filter(m => ch.includes(m.scope)), over = new Set(all.map(m => m.from));
-  return all.filter(m => !over.has(m.id));
-};
-function overAt(scope, item) { return D.over.find(o => o.scope === scope && o.item === item); }
-function setOver(scope, item, patch) {
-  let o = overAt(scope, item);
-  if (!o) { o = { scope, item }; D.over.push(o); }
-  Object.assign(o, patch);
-  if (o.price == null && o.hidden == null) D.over.splice(D.over.indexOf(o), 1);
-}
+const combosFor = menuId => D.combos.filter(c => c.menu === menuId).sort((a, b) => a.name.localeCompare(b.name, 'ru'));
+const hkFor = menuId => D.hk.filter(m => m.menu === menuId);
 
 /* ---------- шаблоны рабочих мест ---------- */
 // Что переносит шаблон. Номер ФН, срок ФН и IP-адрес ККТ у каждой кассы свои и не переносятся.
@@ -308,7 +322,7 @@ function cashiersOf(k) {
 function secDay(k, date) {
   const r = rng('sec' + k.id + date), out = [], who = cashiersOf(k);
   const n = Math.floor(r() * r() * 5);
-  const menu = effectiveMenu(k.parent).filter(x => !x.hidden);
+  const mn = menuOf(k.id), menu = mn ? menuRows(mn.id) : [];
   const today = date === ymd(new Date()), nowT = Date.now();
   for (let i = 0; i < n; i++) {
     let x = r() * 100, type = 'remove';
@@ -389,9 +403,9 @@ function salesFor(scope, period) {
   const rows = [...groups.values()].map(g => ({ ...g, name: n && n.type === 'kassa' ? g.key.split('-').reverse().join('.') : nameOf(g.key), avg: g.checks ? Math.round(g.sum / g.checks) : 0 }));
   if (n && n.type === 'kassa') rows.sort((a, b) => b.key.localeCompare(a.key)); else rows.sort((a, b) => b.sum - a.sum);
   const org = (isOrg(scope) ? scope : nodeById(scope).org);
-  const top = D.items.filter(i => (isOrg(i.scope) ? i.scope : nodeById(i.scope).org) === org).map(i => {
-    const qty = Math.round(tot.checks * (.03 + rng(i.id + scope)() * .16));
-    return { name: itemName(i), qty, sum: qty * itemPrice(i) };
+  const top = D.cat.filter(c => c.org === org && c.type === 'dish' && !c.archived && D.items.some(i => i.cat === c.id)).map(c => {
+    const qty = Math.round(tot.checks * (.03 + rng(c.id + scope)() * .16));
+    return { name: c.name, qty, sum: qty * c.price };
   }).sort((a, b) => b.qty - a.qty).slice(0, 8);
   return { tot, rows, top, levelLabel: n && n.type === 'kassa' ? 'Дни' : { org: 'Подразделения', unit: 'Столовые', hall: 'Кассы' }[typeOf(scope)], avg: tot.checks ? Math.round(tot.sum / tot.checks) : 0, kassas: ks.length };
 }

@@ -24,7 +24,7 @@ if (!['overview', 'company', 'catalog', 'users', 'reports'].includes(S.page)) S.
 if (!['structure', 'kassas', 'menu', 'ads', 'tpls'].includes(S.ctab)) S.ctab = 'structure'; /* «Пользователи» и «Шаблоны» теперь отдельные пункты меню */
 /* выбранное место при входе: вся организация; раскрытое в списке мест живёт только в сеансе */
 S.opened = {}; S.node = null;
-function saveUI() { try { localStorage.setItem(UI_KEY, JSON.stringify({ org: S.org, page: S.page, node: S.node, period: S.period, uTab: S.uTab, ctab: S.ctab, mtab: S.mtab, rtab: S.rtab, secType: S.secType, secWho: S.secWho, secNew: S.secNew })); } catch (_) {} }
+function saveUI() { try { localStorage.setItem(UI_KEY, JSON.stringify({ org: S.org, page: S.page, node: S.node, period: S.period, uTab: S.uTab, ctab: S.ctab, mtab: S.mtab, menu: S.menu, rtab: S.rtab, secType: S.secType, secWho: S.secWho, secNew: S.secNew })); } catch (_) {} }
 function fixState() {
   if (!orgById(S.org)) S.org = D.orgs[0].id;
   if (S.node && (!nodeById(S.node) || nodeById(S.node).org !== S.org)) S.node = null;
@@ -247,11 +247,12 @@ function cItems() {
 const FTABS = [['main', 'Основное'], ['bc', 'Штрихкоды'], ['tech', 'Техкарта'], ['nutr', 'БЖУ'], ['photo', 'Фото']];
 const bcChips = list => list.length ? list.map(b => `<span class="bcchip"><span class="num">${esc(b)}</span><button type="button" class="ibtn" data-act="bc-del" data-bc="${esc(b)}" title="Убрать штрихкод" aria-label="Убрать штрихкод ${esc(b)}">${ico('close')}</button></span>`).join('') : '<span class="muted">Штрихкодов пока нет.</span>';
 function usedBlock(c) {
-  const sc = [...new Set(D.items.filter(i => i.cat === c.id).map(i => i.scope))];
+  const ms = [...new Set(D.items.filter(i => i.cat === c.id).map(i => i.menu))].map(menuById).filter(Boolean);
   const hk = D.hk.filter(m => m.groups.some(g => g.items.includes(c.id))), cb = D.combos.filter(x => x.groups.some(g => g.cats.includes(c.id)));
+  const mn = id => { const m = menuById(id); return m ? esc(m.name) : '—'; };
   const row = (ic, t, extra = '') => `<div class="urow">${ico(ic)}<span class="ut">${t}</span>${extra}</div>`;
-  const out = sc.map(s => row('menu', `<b>Меню</b> «${esc(nameOf(s))}»${isOrg(s) ? '' : `<span class="muted"> · ${esc(chain(s).slice(0, -1).map(nameOf).join(' › '))}</span>`}`, `<button type="button" class="btn sm" data-act="cat-goto" data-id="${s}">Открыть меню</button>`))
-    .concat(hk.map(m => row('key', `<b>Горячие клавиши</b>, режим «${esc(m.name)}»<span class="muted"> · ${esc(nameOf(m.scope))}</span>`)), cb.map(x => row('combo', `<b>Комплекс</b> «${esc(x.name)}»<span class="muted"> · ${esc(nameOf(x.scope))}</span>`)));
+  const out = ms.map(m => row('menu', `<b>Меню</b> «${esc(m.name)}»<span class="muted"> · ${esc(menuWhere(m).join(', ') || 'нигде не применено')}</span>`, `<button type="button" class="btn sm" data-act="cat-goto" data-id="${m.id}">Открыть меню</button>`))
+    .concat(hk.map(m => row('key', `<b>Горячие клавиши</b>, режим «${esc(m.name)}»<span class="muted"> · ${mn(m.menu)}</span>`)), cb.map(x => row('combo', `<b>Комплекс</b> «${esc(x.name)}»<span class="muted"> · ${mn(x.menu)}</span>`)));
   return out.length ? out.join('') : '<div class="muted">Нигде не используется. Позицию можно ' + (c.hist ? 'убрать в архив.' : 'удалить.') + '</div>';
 }
 function catForm(c, isNew) {
@@ -449,7 +450,7 @@ function eqCard({ ic, title, on = null, line, sub = '', key = '', k, extra = '' 
 }
 function kassaView(k) {
   const e = k.eq, st = statusOf(k), days = fnDays(k), t = k.tpl && tplById(k.tpl), acq = acqOn(e);
-  const menuN = effectiveMenu(k.parent).filter(r => !r.hidden).length;
+  const mn = menuOf(k.id), menuN = mn ? menuRows(mn.id).length : 0;
   const go = (tab, label) => `<button class="btn sm" data-act="goto" data-tab="${tab}">${label}</button>`;
   const cards = [
     { ic: 'chip', title: 'Касса (ККТ)', line: `${esc(e.kkt.model)} · ${esc(e.kkt.conn)}${e.kkt.ip ? ' · ' + esc(e.kkt.ip) : ''}`, sub: `ФН № ${esc(e.kkt.fn || '—')}, до ${dmy(e.kkt.fnTill)}${days <= 30 ? ` <span class="warn-t">· ${days < 0 ? 'уже истёк' : 'осталось ' + days + ' дн'}</span>` : ''}` },
@@ -459,7 +460,7 @@ function kassaView(k) {
     { ic: 'screen', title: 'Дисплей покупателя', key: 'display', on: !!e.display.on, line: e.display.on ? `Подключён · ${esc(e.display.conn)}` : 'Не подключён' },
     { ic: 'qr', title: 'Оплата по СБП', key: 'sbp', on: !!e.sbp, line: e.sbp ? 'Покупатель платит по QR-коду' : 'Выключена' },
     { ic: 'tpl', title: 'Шаблон', line: t ? esc(t.name) : 'Без шаблона', sub: t ? (tplMatch(k, t) ? 'Настройки совпадают с шаблоном' : '<span class="warn-t">Изменена вручную после применения</span>') : 'Эту кассу можно сохранить как шаблон', extra: go('tpls', 'Все шаблоны') },
-    { ic: 'menu', title: 'Меню', line: `${menuN} ${plural(menuN, 'позиция', 'позиции', 'позиций')}`, sub: `Задаётся на уровне «${esc(nameOf(k.parent))}» и выше`, extra: go('menu', 'Открыть меню') },
+    { ic: 'menu', title: 'Меню', line: mn ? `«${esc(mn.name)}» · ${menuN} ${plural(menuN, 'позиция', 'позиции', 'позиций')}` : 'Меню не назначено', sub: mn ? 'Меню можно сменить именно для этой кассы' : 'Назначьте меню в разделе «Меню»', extra: `<button class="btn sm" data-act="goto" data-tab="menu" data-id="${mn ? mn.id : ''}">Открыть меню</button>` },
     { ic: 'ad', title: 'Реклама', line: 'Не настроена', sub: 'Видео и фото на экране покупателя', extra: go('ads', 'Настроить') },
   ];
   return `<div class="card"><div class="kh"><span class="tpl-ic big">${ico('reg')}</span>
@@ -503,18 +504,82 @@ function cAds() {
 }
 
 /* ---------- Меню ---------- */
+/* ---------- Меню: самостоятельные шаблоны; к каждому привязаны места, где оно действует ---------- */
+const kassaWord = n => `${n} ${plural(n, 'касса', 'кассы', 'касс')}`;
+const mScope = m => m.nodes[0] || m.org;
+/* на какие места указывает меню: «Серов (3 кассы)», у кассы без числа */
+const menuWhere = m => m.nodes.map(x => (isOrg(x) ? 'Вся организация' : nameOf(x)) + (typeOf(x) === 'kassa' ? '' : ` (${kassaWord(kassasUnder(x).filter(k => menuOf(k.id) === m).length)})`));
+/* какое меню сейчас открыто: выбранное, иначе меню выбранной кассы, иначе первое из видимых здесь */
+function menuCtx() {
+  const sc = scope(), ms = menusHere(sc), own = typeOf(sc) === 'kassa' ? menuOf(sc) : null;
+  return { sc, ms, m: ms.find(x => x.id === S.menu) || (own && ms.includes(own) ? own : null) || ms[0] || null };
+}
+function menuBar({ sc, ms, m }) {
+  const onK = typeOf(sc) === 'kassa', own = onK ? menuOf(sc) : null;
+  const seg = ms.length ? `<div class="seg">${ms.map(x => `<button class="${x === m ? 'on' : ''}" data-act="tab" data-key="menu" data-id="${x.id}">${esc(x.name)}${menuKassas(x).length ? '' : ' <span class="muted sm">· нигде</span>'}</button>`).join('')}</div>` : '<span class="muted">Меню ещё нет</span>';
+  let info = '';
+  if (m) {
+    const w = menuWhere(m), n = menuKassas(m).length;
+    info = `<div class="mb-in"><div class="mb-t"><b>${esc(m.name)}</b><span class="muted">действует на ${kassaWord(n)}</span></div>
+      <div class="mb-w">${w.length ? w.map(x => `<span class="tag n">${esc(x)}</span>`).join('') : '<span class="muted">Пока нигде не применено. Нажмите «Где применено» и отметьте места.</span>'}</div>
+      <div class="mb-a"><button class="btn" data-act="menu-where">${ico('tree')}Где применено</button><button class="btn" data-act="menu-ren">${ico('pencil')}Переименовать</button><button class="btn" data-act="menu-copy">Копия</button><button class="btn bad" data-act="menu-del" title="Удалить меню" aria-label="Удалить меню">${ico('trash')}</button></div></div>`;
+  }
+  const kinfo = onK ? `<div class="mb-k"><span>Касса «${esc(nameOf(sc))}»: ${own ? `работает по меню «${esc(own.name)}»${own === m ? '' : ', вы смотрите другое'}` : 'меню не назначено'}.</span><button class="btn sm" data-act="menu-set" data-id="${sc}">${own ? 'Сменить меню кассы' : 'Назначить меню'}</button></div>` : '';
+  return `<div class="card mbar"><div class="mb-top">${seg}<button class="btn" data-act="menu-new">${ico('plus')}Новое меню</button></div>${info}${kinfo}</div>`;
+}
+function pMenu() {
+  const c = menuCtx(), m = c.m, SUB = { day: mDay, combo: mCombo, keys: mKeys };
+  const [acts, body] = !m ? ['', '<div class="card"><div class="empty">Меню ещё нет. Нажмите «Новое меню».</div></div>'] : SUB[S.mtab] ? SUB[S.mtab](m) : ['', soon(SOON[S.mtab])];
+  return [acts, menuBar(c) + menuSeg() + body];
+}
+function mDay(m) {
+  const rows = menuRows(m.id);
+  let sect = '';
+  const body = rows.map(r => {
+    const it = r.item;
+    let h = '';
+    if (it.section !== sect) { sect = it.section; const n = rows.filter(x => x.item.section === sect).length; h = `<tr class="sect"><td colspan="3"><span>${esc(sect)}</span><em>${n}</em></td></tr>`; }
+    const c = catById(it.cat) || { unit: '' }, mult = it.coef !== 1 ? ` <span class="muted sm">× ${it.coef.toLocaleString('ru-RU')} ${esc(c.unit)}</span>` : '';
+    return h + `<tr><td>${esc(itemName(it))}${mult}${it.price != null ? ' <span class="tag w">своя цена</span>' : ''}</td><td class="r num"><b>${rub(r.price)}</b></td>
+      <td class="acts"><button class="ibtn" data-act="item-edit" data-id="${it.id}" title="Изменить">${ico('pencil')}</button><button class="ibtn bad" data-act="item-del" data-id="${it.id}" title="Убрать из меню">${ico('trash')}</button></td></tr>`;
+  }).join('');
+  return [`<button class="btn p" data-act="item-add">${ico('plus')}Позиция</button>`, `<div class="card flush">${rows.length ? `<table><tr><th>Позиция</th><th class="r">Цена</th><th class="acts"></th></tr>${body}</table>` : '<div class="empty">В меню нет позиций. Добавьте первую.</div>'}</div>`];
+}
+/* Позиция меню = карточка справочника + раздел + коэффициент + (необязательно) своя цена меню */
+function itemForm(row, m) {
+  const it = row ? row.item : { cat: '', section: SECTIONS[0], coef: 1, price: null }, cat = catById(it.cat);
+  let pick;
+  if (!row) {
+    const have = new Set(D.items.filter(i => i.menu === m.id).map(i => i.cat));
+    const list = D.cat.filter(c => c.org === S.org && !c.archived && !have.has(c.id)).sort(byName);
+    pick = list.length ? `<div class="field"><label for="f-cat">Позиция из справочника</label><select class="input" id="f-cat" name="cat">${list.map(c => `<option value="${c.id}">${esc(c.name)} · ${catTypeName(c.type)} · ${rub(c.price)}/${esc(c.unit)}</option>`).join('')}</select></div>` : `<div class="note w" style="margin-bottom:14px">${ico('warn')}<span>Всё из справочника уже в этом меню. Добавьте новую позицию в разделе «Справочники».</span></div>`;
+  } else pick = `<div class="field"><span class="lbl">Позиция</span><div><b>${esc(itemName(it))}</b> <span class="muted">· в справочнике ${rub(cat ? cat.price : 0)}/${esc(cat ? cat.unit : '')}</span></div></div>`;
+  return `${pick}<div class="frow"><div class="field"><label for="f-sec">Раздел</label><select class="input" id="f-sec" name="section">${SECTIONS.map(s => `<option ${s === it.section ? 'selected' : ''}>${s}</option>`).join('')}</select></div>
+    <div class="field"><label for="f-coef" title="Сколько единицы справочника уходит на одну позицию меню: 100 г из килограмма = 0,1">Коэффициент</label><input class="input" id="f-coef" name="coef" inputmode="decimal" value="${it.coef}"></div></div>
+    <div class="field"><label for="f-price">Цена в меню, ₽</label><input class="input" id="f-price" name="price" inputmode="decimal" placeholder="Пусто — ${row ? rub(itemPrice({ ...it, price: null })) : 'как в справочнике'}" value="${it.price == null ? '' : it.price}"></div>`;
+}
+/* Окно «Где применено»: дерево мест с галочками. Место привязано только к одному меню: отмеченное забирается у другого. */
+function menuWhereForm(m) {
+  const org = m.org, row = (id, name, lvl, type) => {
+    const other = D.menus.find(x => x !== m && x.nodes.includes(id)), n = kassasUnder(id).length;
+    return `<label class="chk ind${lvl}"><input type="checkbox" name="n" value="${id}" ${m.nodes.includes(id) ? 'checked' : ''}><span>${esc(name)}${type === 'kassa' ? '' : ` <span class="muted sm">· ${kassaWord(n)}</span>`}${other ? `<br><span class="tag w">сейчас: ${esc(other.name)}</span>` : ''}</span></label>`;
+  };
+  const kids = (pid, lvl) => children(pid).map(n => row(n.id, n.name, lvl, n.type) + kids(n.id, lvl + 1)).join('');
+  return `<p class="muted" style="margin:0 0 12px">Отметьте, где действует «${esc(m.name)}». Касса берёт ближайшее меню сверху: своё, потом столовой, подразделения, организации. Если отметить место, которое уже закреплено за другим меню, оно перейдёт сюда.</p><div class="checks tree">${row(org, 'Вся организация', 0, 'org')}${kids(org, 1)}</div>`;
+}
+
 /* ---------- Комплексы: группы блюд с правилом и одна цена ---------- */
-function mCombo() {
-  const sc = scopeForMenu(), list = combosFor(sc);
+function mCombo(m) {
+  const list = combosFor(m.id);
   const dishName = id => (catById(id) || { name: '—' }).name;
   const cards = list.map(c => {
-    const own = c.scope === sc, sum = c.groups.reduce((s, g) => s + g.n, 0);
-    return `<div class="card combo"><div class="ch"><span class="tpl-ic">${ico('combo')}</span><div style="flex:1"><b>${esc(c.name)}</b> ${own ? '<span class="tag n">здесь</span>' : `<span class="muted sm">${esc(nameOf(c.scope))}</span>`}<div class="muted sm">Групп: ${c.groups.length}, позиций в комплексе: ${sum}</div></div><b class="num cprice">${rub(c.price)}</b>
-      ${own ? `<button class="ibtn" data-act="combo-edit" data-id="${c.id}" title="Изменить">${ico('pencil')}</button><button class="ibtn bad" data-act="combo-del" data-id="${c.id}" title="Удалить">${ico('trash')}</button>` : ''}</div>
+    const sum = c.groups.reduce((s, g) => s + g.n, 0);
+    return `<div class="card combo"><div class="ch"><span class="tpl-ic">${ico('combo')}</span><div style="flex:1"><b>${esc(c.name)}</b><div class="muted sm">Групп: ${c.groups.length}, позиций в комплексе: ${sum}</div></div><b class="num cprice">${rub(c.price)}</b>
+      <button class="ibtn" data-act="combo-edit" data-id="${c.id}" title="Изменить">${ico('pencil')}</button><button class="ibtn bad" data-act="combo-del" data-id="${c.id}" title="Удалить">${ico('trash')}</button></div>
       <ul class="grps">${c.groups.map(g => `<li><b>${esc(g.name)}</b> <span class="tag n">${ruleText(g)}</span><span class="muted"> из: ${g.cats.map(x => esc(dishName(x))).join(', ') || 'ничего не выбрано'}</span></li>`).join('')}</ul></div>`;
   }).join('');
-  return [`<button class="btn p" data-act="combo-add">${ico('plus')}Комплекс</button>`, `${menuSeg()}
-    <div class="note">${ico('info')}<span>Комплекс — набор блюд за одну цену. Блюда собраны в группы (салат, первое, напиток), у каждой группы своё правило: сколько позиций можно взять. Комплексы наследуются сверху вниз, как меню: «${esc(chain(sc).map(nameOf).join(' → '))}».</span></div>
+  return [`<button class="btn p" data-act="combo-add">${ico('plus')}Комплекс</button>`, `
+    <div class="note">${ico('info')}<span>Комплекс — набор блюд за одну цену. Блюда собраны в группы (салат, первое, напиток), у каждой группы своё правило: сколько позиций можно взять. Комплексы принадлежат меню «${esc(m.name)}» и работают на всех его кассах.</span></div>
     ${cards || '<div class="card"><div class="empty">Комплексов пока нет. Добавьте первый.</div></div>'}`];
 }
 function grpRow(g, i) {
@@ -535,43 +600,34 @@ function comboForm(c) {
     <button type="button" class="btn sm" data-act="grp-add">${ico('plus')}Группа</button>`;
 }
 function saveCombo(fd, c) {
-  const name = String(fd.get('name')).trim(), price = num(fd.get('price'));
+  const name = String(fd.get('name')).trim(), price = num(fd.get('price')), m = menuCtx().m;
   if (!name || !(price >= 0)) { toast('Введите название и цену'); return false; }
   const groups = fd.getAll('gi').map(i => ({ id: uid('g'), name: String(fd.get('gn' + i)).trim(), rule: fd.get('gr' + i), n: Math.round(num(fd.get('gk' + i))), cats: fd.getAll('gd' + i) }));
   if (!groups.length) { toast('Добавьте хотя бы одну группу'); return false; }
   const bad = groups.find(g => !g.name || !(g.n >= 1) || !g.cats.length);
   if (bad) { toast('В каждой группе нужны название, число от 1 и хотя бы одно блюдо'); return false; }
-  if (c) { Object.assign(c, { name, price, groups }); logAct(`Изменён комплекс «${name}» (${rub(price)})`, c.scope, S.org); }
-  else { D.combos.push({ id: uid('cb'), scope: scopeForMenu(), name, price, groups }); logAct(`Создан комплекс «${name}» (${rub(price)})`, scopeForMenu(), S.org); }
+  if (c) { Object.assign(c, { name, price, groups }); logAct(`Изменён комплекс «${name}» (${rub(price)})`, mScope(m), S.org); }
+  else { D.combos.push({ id: uid('cb'), menu: m.id, name, price, groups }); logAct(`Создан комплекс «${name}» (${rub(price)})`, mScope(m), S.org); }
 }
 
 /* ---------- Горячие клавиши: режимы кассы, в режиме плитки-группы, в группе блюда ---------- */
 const HK_COLORS = ['#3fbf8f', '#e0a43a', '#5aa0e6', '#c77be0', '#e5705f', '#4fc3c3'];
 function hkCtx() {
-  const sc = scopeForMenu(), modes = hkFor(sc), cur = modes.find(m => m.id === S.hkMode) || modes[0];
-  return { sc, modes, cur, own: !!cur && cur.scope === sc };
+  const m = menuCtx().m, modes = m ? hkFor(m.id) : [];
+  return { m, modes, cur: modes.find(x => x.id === S.hkMode) || modes[0] };
 }
-/* режим, который можно менять здесь: чужой (с верхнего уровня) сначала копируется на этот уровень и подменяет оригинал */
-function ownMode() {
-  const { sc, cur } = hkCtx();
-  if (cur.scope === sc) return cur;
-  const m = { id: uid('hk'), scope: sc, name: cur.name, from: cur.id, groups: cur.groups.map(g => ({ id: g.id, name: g.name, items: [...g.items] })) };
-  D.hk.splice(D.hk.indexOf(cur), 0, m); S.hkMode = m.id;
-  return m;
-}
-function mKeys() {
-  const { sc, modes, cur, own } = hkCtx();
-  const inMenu = new Map(effectiveMenu(sc).filter(r => !r.hidden).map(r => [r.item.cat, r]));
+function mKeys(m) {
+  const { modes, cur } = hkCtx();
+  const inMenu = new Map(menuRows(m.id).map(r => [r.item.cat, r]));
   const act = `<button class="btn p" data-act="hk-mode-add">${ico('plus')}Режим</button>`;
-  const intro = `<div class="note">${ico('info')}<span>Режим — набор быстрых кнопок на кассе: завтрак, обед, ужин, буфет. В режиме плитки-группы, в группе блюда из меню. Кассир переключает режим сам, при входе включается первый в списке. Нажмите на плитку, чтобы увидеть блюда.</span></div>`;
-  if (!cur) return [act, `${menuSeg()}${intro}<div class="card"><div class="empty">Режимов пока нет. Добавьте первый.</div></div>`];
-  const seg = `<div class="seg">${modes.map(m => `<button class="${m === cur ? 'on' : ''}" data-act="tab" data-key="hkMode" data-id="${m.id}">${esc(m.name)}</button>`).join('')}</div>`;
-  const where = !own ? `<span class="muted sm">задан на уровне «${esc(nameOf(cur.scope))}». Правка создаст свою версию здесь.</span>` : cur.from ? '<span class="tag i">своя версия</span>' : '<span class="tag n">здесь</span>';
-  const bar = `<div class="hk-top"><div class="hk-t"><b>${esc(cur.name)}</b>${cur === modes[0] ? '<span class="tag">при входе</span>' : ''}${where}</div>
+  const intro = `<div class="note">${ico('info')}<span>Режим — набор быстрых кнопок на кассе: завтрак, обед, ужин, буфет. В режиме плитки-группы, в группе блюда из меню «${esc(m.name)}». Кассир переключает режим сам, при входе включается первый в списке. Нажмите на плитку, чтобы увидеть блюда.</span></div>`;
+  if (!cur) return [act, `${intro}<div class="card"><div class="empty">Режимов пока нет. Добавьте первый.</div></div>`];
+  const seg = `<div class="seg">${modes.map(x => `<button class="${x === cur ? 'on' : ''}" data-act="tab" data-key="hkMode" data-id="${x.id}">${esc(x.name)}</button>`).join('')}</div>`;
+  const bar = `<div class="hk-top"><div class="hk-t"><b>${esc(cur.name)}</b>${cur === modes[0] ? '<span class="tag">при входе</span>' : ''}</div>
     <div class="hk-a"><button class="btn" data-act="hk-mode-ren">${ico('pencil')}Переименовать</button>
       ${cur === modes[0] ? '' : '<button class="btn" data-act="hk-mode-main">Сделать основным</button>'}
       <button class="btn" data-act="hk-mode-copy">Дублировать</button>
-      ${own ? `<button class="btn bad" data-act="hk-mode-del">${cur.from ? 'Вернуть как выше' : 'Удалить'}</button>` : ''}</div></div>`;
+      <button class="btn bad" data-act="hk-mode-del">Удалить</button></div></div>`;
   const open = cur.groups.find(g => g.id === S.hkGrp);
   const tiles = cur.groups.map((g, i) => `<button class="hkgt ${open === g ? 'on' : ''}" style="--c:${HK_COLORS[i % HK_COLORS.length]}" data-act="hk-open" data-id="${g.id}" aria-expanded="${open === g}"><span class="gi">${ico('menu')}</span><span class="gn"><b>${esc(g.name)}</b><em>${g.items.length} ${plural(g.items.length, 'блюдо', 'блюда', 'блюд')}</em></span></button>`).join('')
     + `<button class="hkgt add" data-act="hk-grp-add">${ico('plus')}<b>Группа</b></button>`;
@@ -582,10 +638,10 @@ function mKeys() {
   const panel = open ? `<div class="card hkopen"><div class="hkoh"><div><b>${esc(open.name)}</b><div class="muted sm">Блюда в группе: ${open.items.length}</div></div>
       <button class="btn" data-act="hk-grp-edit" data-id="${open.id}">${ico('pencil')}Состав и название</button><button class="btn bad" data-act="hk-grp-del" data-id="${open.id}">${ico('trash')}Удалить группу</button></div>
       <div class="hkds">${open.items.map(id => dish(open, id)).join('')}<button class="hkd add" data-act="hk-grp-edit" data-id="${open.id}">${ico('plus')}<b>Блюдо</b></button></div></div>` : '';
-  return [act, `${menuSeg()}${intro}${seg}<div class="card hk-bar">${bar}<div class="hkgrid">${tiles}</div></div>${panel}`];
+  return [act, `${intro}${seg}<div class="card hk-bar">${bar}<div class="hkgrid">${tiles}</div></div>${panel}`];
 }
-function hkGroupForm(g, sc) {
-  const rows = effectiveMenu(sc).filter(r => !r.hidden), have = new Set(rows.map(r => r.item.cat));
+function hkGroupForm(g, m) {
+  const rows = menuRows(m.id), have = new Set(rows.map(r => r.item.cat));
   const pk = (id, name, price) => `<label class="pk"><input type="checkbox" name="d" value="${id}" ${g.items.includes(id) ? 'checked' : ''}><span class="pn">${esc(name)}</span>${price == null ? '<span class="tag w">нет в меню</span>' : `<b class="num">${rub(price)}</b>`}</label>`;
   const secs = SECTIONS.map(s => [s, rows.filter(r => r.item.section === s)]).filter(x => x[1].length);
   const lost = g.items.filter(id => !have.has(id));
@@ -597,53 +653,11 @@ function saveHkGroup(fd, gid) {
   const name = String(fd.get('name')).trim(), items = fd.getAll('d');
   if (!name) { toast('Введите название группы'); return false; }
   if (!items.length) { toast('Выберите хотя бы одно блюдо'); return false; }
-  const mode = ownMode(), g = gid && mode.groups.find(x => x.id === gid);
-  if (g) { g.name = name; g.items = items; logAct(`Режим «${mode.name}»: изменена группа «${name}»`, mode.scope, S.org); }
-  else { const n = { id: uid('hg'), name, items }; mode.groups.push(n); S.hkGrp = n.id; logAct(`Режим «${mode.name}»: добавлена группа «${name}»`, mode.scope, S.org); }
+  const { m, cur: mode } = hkCtx(), g = gid && mode.groups.find(x => x.id === gid);
+  if (g) { g.name = name; g.items = items; logAct(`Режим «${mode.name}»: изменена группа «${name}»`, mScope(m), S.org); }
+  else { const n = { id: uid('hg'), name, items }; mode.groups.push(n); S.hkGrp = n.id; logAct(`Режим «${mode.name}»: добавлена группа «${name}»`, mScope(m), S.org); }
 }
 
-function pMenu() {
-  if (S.mtab === 'combo') return mCombo();
-  if (S.mtab === 'keys') return mKeys();
-  if (S.mtab !== 'day') return ['', menuSeg() + soon(SOON[S.mtab])];
-  const sc = hallOf(scope());
-  const onKassa = typeOf(scope()) === 'kassa';
-  const rows = effectiveMenu(sc), t = typeOf(sc), chain_ = chain(sc).map(nameOf).join(' → ');
-  let sect = '';
-  const body = rows.map(r => {
-    const it = r.item, own = r.from === sc, ov = overAt(sc, it.id);
-    let h = '';
-    if (it.section !== sect) { sect = it.section; const n = rows.filter(x => x.item.section === sect).length; h = `<tr class="sect"><td colspan="4"><span>${esc(sect)}</span><em>${n}</em></td></tr>`; }
-    const src = own ? '<span class="tag n">здесь</span>' : `<span class="muted">${esc(nameOf(r.from))}</span>`;
-    const tags = (r.priceFrom !== r.from ? ` <span class="tag w">цена: ${r.priceFrom === sc ? 'своя' : esc(nameOf(r.priceFrom))}</span>` : '') + (r.hidden ? ` <span class="tag b">скрыта${r.hiddenFrom === sc ? '' : ': ' + esc(nameOf(r.hiddenFrom))}</span>` : '');
-    const c = catById(it.cat) || { unit: '' }, mult = it.coef !== 1 ? ` <span class="muted sm">× ${it.coef.toLocaleString('ru-RU')} ${esc(c.unit)}</span>` : '';
-    return h + `<tr class="${r.hidden ? 'dim' : ''}"><td>${esc(itemName(it))}${mult}</td><td class="r num"><b>${rub(r.price)}</b></td><td>${src}${tags}</td>
-      <td class="acts"><button class="ibtn" data-act="item-edit" data-id="${it.id}" title="Изменить">${ico('pencil')}</button>${r.hidden ? `<button class="ibtn" data-act="item-show" data-id="${it.id}" title="Показывать на кассах">${ico('eye')}</button>` : `<button class="ibtn" data-act="item-hide" data-id="${it.id}" title="Скрыть на кассах">${ico('eyeoff')}</button>`}${ov ? `<button class="ibtn" data-act="item-reset" data-id="${it.id}" title="Вернуть как выше">${ico('undo')}</button>` : ''}${own ? `<button class="ibtn bad" data-act="item-del" data-id="${it.id}" title="Удалить позицию">${ico('trash')}</button>` : ''}</td></tr>`;
-  }).join('');
-  const kassas = kassasUnder(sc).length;
-  return [`<button class="btn p" data-act="item-add">${ico('plus')}Позиция</button>`, `${menuSeg()}
-    ${onKassa ? `<div class="note w">${ico('warn')}<span>Выбрана «${esc(nameOf(scope()))}». Меню задаётся на столовую, поэтому ниже меню «${esc(nameOf(sc))}»: оно действует и на эту кассу.</span></div>` : ''}
-    <div class="note">${ico('info')}<span>Правка здесь действует на <b>${kassas} ${kassas === 1 ? 'кассу' : 'кассы'}</b> (${esc(nameOf(sc))}) и сама доходит до касс. Меню наследуется сверху вниз: <b>${esc(chain_)}</b>. Позицию или цену, заданную выше, здесь можно переопределить, и это коснётся только этого уровня.${t === 'org' ? ' Сейчас выбрана вся организация: новые позиции появятся во всех столовых.' : ''}</span></div>
-    <div class="card flush">${rows.length ? `<table><tr><th>Позиция</th><th class="r">Цена</th><th>Откуда</th><th class="acts"></th></tr>${body}</table>` : '<div class="empty">Позиций нет. Добавьте первую.</div>'}</div>`];
-}
-
-/* Позиция меню = карточка справочника + раздел + коэффициент + (необязательно) своя цена меню */
-function itemForm(row, isNew) {
-  const own = isNew || row.from === scopeForMenu();
-  const it = row ? row.item : { cat: '', section: SECTIONS[0], coef: 1, price: null };
-  const cat = catById(it.cat);
-  let pick;
-  if (isNew) {
-    const have = new Set(effectiveMenu(scopeForMenu()).map(r => r.item.cat));
-    const list = D.cat.filter(c => c.org === S.org && !c.archived && !have.has(c.id)).sort(byName);
-    pick = list.length ? `<div class="field"><label for="f-cat">Позиция из справочника</label><select class="input" id="f-cat" name="cat">${list.map(c => `<option value="${c.id}">${esc(c.name)} · ${catTypeName(c.type)} · ${rub(c.price)}/${esc(c.unit)}</option>`).join('')}</select></div>` : `<div class="note w" style="margin-bottom:14px">${ico('warn')}<span>Всё из справочника уже в этом меню. Добавьте новую позицию в разделе «Справочники».</span></div>`;
-  } else pick = `<div class="field"><span class="lbl">Позиция</span><div><b>${esc(itemName(it))}</b> <span class="muted">· в справочнике ${rub(cat ? cat.price : 0)}/${esc(cat ? cat.unit : '')}</span></div></div>`;
-  const ownFields = own ? `<div class="frow"><div class="field"><label for="f-sec">Раздел</label><select class="input" id="f-sec" name="section">${SECTIONS.map(s => `<option ${s === it.section ? 'selected' : ''}>${s}</option>`).join('')}</select></div>
-    <div class="field"><label for="f-coef" title="Сколько единицы справочника уходит на одну позицию меню: 100 г из килограмма = 0,1">Коэффициент</label><input class="input" id="f-coef" name="coef" inputmode="decimal" value="${it.coef}"></div></div>` : `<div class="note" style="margin-bottom:14px">${ico('info')}<span>Позиция пришла сверху (${esc(nameOf(row.from))}). Здесь можно поменять только цену, и только для «${esc(nameOf(scopeForMenu()))}».</span></div>`;
-  const shown = isNew ? '' : (own ? (it.price == null ? '' : it.price) : (row.priceFrom === scopeForMenu() ? row.price : ''));
-  return `${pick}${ownFields}<div class="field"><label for="f-price">Цена в меню, ₽</label><input class="input" id="f-price" name="price" inputmode="decimal" placeholder="${isNew || !row ? 'Пусто — как в справочнике' : 'Пусто — ' + rub(own ? itemPrice({ ...it, price: null }) : effectiveMenu(scopeForMenu(), scopeForMenu()).find(r => r.item.id === it.id).price)}" value="${shown}"></div>`;
-}
-const scopeForMenu = () => hallOf(scope());
 
 /* ---------- Пользователи и профили ---------- */
 function pUsers() {
@@ -852,7 +866,7 @@ const A = {
   pick(el) { const id = el.dataset.id; S.node = id === S.org ? null : id; S.orgOpen = false; render(); },
   tab(el) { S[el.dataset.key] = el.dataset.id; render(); },
   up() { const p = nodeById(S.node)?.parent; S.node = !p || p === S.org ? null : p; render(); },
-  goto(el) { const t = el.dataset.tab; S.page = 'company'; S.ctab = t === 'templates' ? 'tpls' : t; if (t === 'menu') S.mtab = 'day'; render(); },
+  goto(el) { const t = el.dataset.tab; S.page = 'company'; S.ctab = t === 'templates' ? 'tpls' : t; if (t === 'menu') { S.mtab = 'day'; if (el.dataset.id) S.menu = el.dataset.id; } render(); },
   'eq-toggle'(el) {
     const k = nodeById(el.dataset.id); if (!k || k.type !== 'kassa') return;
     const key = el.dataset.key, e = k.eq, label = { acq: 'Эквайринг', scale: 'Весы', display: 'Дисплей покупателя', sbp: 'СБП' }[key];
@@ -894,14 +908,11 @@ const A = {
     const id = el.dataset.id, n = nodeById(id), ids = subtreeIds(id), ks = kassasUnder(id).length;
     openModal({
       title: 'Удалить «' + n.name + '»?', label: 'Удалить', danger: true,
-      body: `<p class="muted">${ks ? `Вместе с ним удалятся вложенные элементы, касс: ${ks}. ` : ''}Меню, заданное на этом уровне, тоже удалится. Действие нельзя отменить.</p>`,
+      body: `<p class="muted">${ks ? `Вместе с ним удалятся вложенные элементы, касс: ${ks}. ` : ''}Меню останутся, но перестанут к нему применяться. Действие нельзя отменить.</p>`,
       save: () => {
         const parent = n.parent; logAct(`Удалено «${n.name}»`, parent, S.org);
-        const itemIds = D.items.filter(i => ids.includes(i.scope)).map(i => i.id);
         D.nodes = D.nodes.filter(x => !ids.includes(x.id));
-        D.items = D.items.filter(i => !ids.includes(i.scope));
-        D.combos = D.combos.filter(c => !ids.includes(c.scope));
-        D.over = D.over.filter(o => !ids.includes(o.scope) && !itemIds.includes(o.item));
+        D.menus.forEach(m => { m.nodes = m.nodes.filter(x => !ids.includes(x)); });
         D.users.forEach(u => { u.access = u.access.filter(a => !ids.includes(a)); });
         S.node = parent === S.org ? null : parent;
       },
@@ -909,38 +920,70 @@ const A = {
   },
 
   /* меню */
+  'menu-new'() {
+    const n = D.menus.filter(m => m.org === S.org).length + 1;
+    askName('Новое меню', 'Меню №' + n, v => { const m = { id: uid('m'), org: S.org, name: v, nodes: [] }; D.menus.push(m); S.menu = m.id; S.hkMode = null; S.hkGrp = null; logAct(`Создано меню «${v}»`, S.org, S.org); });
+  },
+  'menu-ren'() { const m = menuCtx().m; askName('Название меню', m.name, v => { logAct(`Меню «${m.name}» переименовано в «${v}»`, mScope(m), S.org); m.name = v; }); },
+  'menu-copy'() {
+    const m = menuCtx().m;
+    askName('Копия меню', m.name + ' (копия)', v => {
+      const c = { id: uid('m'), org: m.org, name: v, nodes: [] }; D.menus.push(c);
+      D.items.filter(i => i.menu === m.id).forEach(i => D.items.push({ ...i, id: uid('i'), menu: c.id }));
+      combosFor(m.id).forEach(x => D.combos.push({ ...x, id: uid('cb'), menu: c.id, groups: x.groups.map(g => ({ ...g, id: uid('g'), cats: [...g.cats] })) }));
+      hkFor(m.id).forEach(x => D.hk.push({ ...x, id: uid('hk'), menu: c.id, groups: x.groups.map(g => ({ id: uid('hg'), name: g.name, items: [...g.items] })) }));
+      S.menu = c.id; S.hkMode = null; S.hkGrp = null; logAct(`Создано меню «${v}» (копия «${m.name}»)`, S.org, S.org);
+    });
+  },
+  'menu-del'() {
+    const m = menuCtx().m, n = menuKassas(m).length;
+    openModal({ title: 'Удалить «' + m.name + '»?', label: 'Удалить', danger: true,
+      body: `<p class="muted">${n ? `Меню сейчас работает на кассах: ${n}. После удаления они получат меню сверху по структуре, а если его нет, останутся без меню. ` : ''}Позиции, комплексы и режимы горячих клавиш этого меню удалятся. В справочнике блюда останутся. Действие нельзя отменить.</p>`,
+      save: () => { logAct(`Удалено меню «${m.name}»`, mScope(m), S.org); D.menus = D.menus.filter(x => x !== m); D.items = D.items.filter(i => i.menu !== m.id); D.combos = D.combos.filter(c => c.menu !== m.id); D.hk = D.hk.filter(h => h.menu !== m.id); S.menu = null; S.hkMode = null; S.hkGrp = null; } });
+  },
+  'menu-where'() {
+    const m = menuCtx().m;
+    openModal({ title: 'Где применено «' + m.name + '»', label: 'Сохранить', body: menuWhereForm(m), save: fd => {
+      const on = fd.getAll('n');
+      D.menus.forEach(x => { if (x !== m) x.nodes = x.nodes.filter(id => !on.includes(id)); });
+      m.nodes = on; logAct(`Меню «${m.name}»: изменено, где применено (мест: ${on.length})`, S.org, S.org);
+    } });
+  },
+  'menu-set'(el) {
+    const k = nodeById(el.dataset.id), ms = D.menus.filter(m => m.org === k.org).sort(byMenuName), cur = menuOf(k.id);
+    if (!ms.length) { toast('Сначала создайте меню'); return; }
+    openModal({ title: 'Меню для «' + k.name + '»', label: 'Назначить',
+      body: `<div class="field"><label for="f-m">Меню</label><select class="input" id="f-m" name="m">${ms.map(m => `<option value="${m.id}" ${m === cur ? 'selected' : ''}>${esc(m.name)}</option>`).join('')}</select></div><p class="muted">Меню закрепится за этой кассой. Остальные кассы не изменятся.</p>`,
+      save: fd => {
+        const m = menuById(fd.get('m')); D.menus.forEach(x => { x.nodes = x.nodes.filter(id => id !== k.id); });
+        if (menuOf(k.id) !== m) m.nodes.push(k.id);
+        S.menu = m.id; logAct(`${k.name}: назначено меню «${m.name}»`, k.id, S.org);
+      } });
+  },
   'item-add'() {
-    const sc = scopeForMenu();
+    const m = menuCtx().m;
     if (!D.cat.some(c => c.org === S.org && !c.archived)) { toast('Сначала добавьте позиции в каталог'); return; }
-    openModal({ title: 'Позиция в меню', body: itemForm(null, true), save: fd => {
+    openModal({ title: 'Позиция в меню «' + m.name + '»', body: itemForm(null, m), save: fd => {
       const cat = catById(fd.get('cat')), coef = num(fd.get('coef')), raw = String(fd.get('price')).trim(), price = raw === '' ? null : num(raw);
       if (!cat) { toast('Выберите позицию из справочника'); return false; }
       if (!(coef > 0) || (price !== null && !(price >= 0))) { toast('Проверьте коэффициент и цену'); return false; }
-      D.items.push({ id: uid('i'), scope: sc, cat: cat.id, coef, section: fd.get('section'), price }); cat.hist = true;
-      logAct(`В меню добавлена позиция «${cat.name}» (${rub(price ?? Math.round(cat.price * coef * 100) / 100)})`, sc, S.org);
+      D.items.push({ id: uid('i'), menu: m.id, cat: cat.id, coef, section: fd.get('section'), price }); cat.hist = true;
+      logAct(`В меню «${m.name}» добавлена позиция «${cat.name}» (${rub(price ?? Math.round(cat.price * coef * 100) / 100)})`, mScope(m), S.org);
     } });
   },
   'item-edit'(el) {
-    const sc = scopeForMenu(), id = el.dataset.id, row = effectiveMenu(sc).find(r => r.item.id === id), it = row.item, own = row.from === sc, name = itemName(it);
-    openModal({ title: 'Позиция «' + name + '»', body: itemForm(row, false), save: fd => {
-      const raw = String(fd.get('price')).trim(), price = raw === '' ? null : num(raw);
+    const m = menuCtx().m, it = D.items.find(i => i.id === el.dataset.id), name = itemName(it);
+    openModal({ title: 'Позиция «' + name + '»', body: itemForm({ item: it }, m), save: fd => {
+      const raw = String(fd.get('price')).trim(), price = raw === '' ? null : num(raw), coef = num(fd.get('coef'));
       if (price !== null && !(price >= 0)) { toast('Введите цену'); return false; }
-      if (own) {
-        const coef = num(fd.get('coef')); if (!(coef > 0)) { toast('Коэффициент больше нуля'); return false; }
-        it.section = fd.get('section'); it.coef = coef; it.price = price;
-      } else {
-        const base = effectiveMenu(sc, sc).find(r => r.item.id === id).price;
-        setOver(sc, id, { price: price === null || price === base ? undefined : price });
-      }
-      logAct(`Цена «${name}» → ${price === null ? 'как в справочнике' : rub(price)}`, sc, S.org);
+      if (!(coef > 0)) { toast('Коэффициент больше нуля'); return false; }
+      it.section = fd.get('section'); it.coef = coef; it.price = price;
+      logAct(`Меню «${m.name}»: «${name}» → ${price === null ? 'цена как в справочнике' : rub(price)}`, mScope(m), S.org);
     } });
   },
-  'item-hide'(el) { const sc = scopeForMenu(), id = el.dataset.id, it = D.items.find(i => i.id === id); setOver(sc, id, { hidden: true }); logAct(`Позиция «${itemName(it)}» скрыта`, sc, S.org); save(); render(); },
-  'item-show'(el) { const sc = scopeForMenu(), id = el.dataset.id, it = D.items.find(i => i.id === id), r = effectiveMenu(sc).find(r => r.item.id === id); setOver(sc, id, { hidden: r.hiddenFrom === sc ? undefined : false }); logAct(`Позиция «${itemName(it)}» снова на кассах`, sc, S.org); save(); render(); },
-  'item-reset'(el) { const sc = scopeForMenu(), id = el.dataset.id, it = D.items.find(i => i.id === id); D.over = D.over.filter(o => !(o.scope === sc && o.item === id)); logAct(`«${itemName(it)}»: правки уровня «${nameOf(sc)}» сброшены`, sc, S.org); save(); render(); },
   'item-del'(el) {
-    const sc = scopeForMenu(), id = el.dataset.id, it = D.items.find(i => i.id === id), name = itemName(it);
-    openModal({ title: 'Убрать «' + name + '» из меню?', label: 'Убрать', danger: true, body: '<p class="muted">Позиция пропадёт из меню на всех кассах ниже по структуре. В справочнике она останется.</p>', save: () => { D.items = D.items.filter(i => i.id !== id); D.over = D.over.filter(o => o.item !== id); logAct(`Из меню убрана позиция «${name}»`, sc, S.org); } });
+    const m = menuCtx().m, id = el.dataset.id, name = itemName(D.items.find(i => i.id === id));
+    openModal({ title: 'Убрать «' + name + '» из меню?', label: 'Убрать', danger: true, body: '<p class="muted">Позиция пропадёт из меню «' + esc(m.name) + '» на всех его кассах. В справочнике она останется.</p>', save: () => { D.items = D.items.filter(i => i.id !== id); logAct(`Из меню «${m.name}» убрана позиция «${name}»`, mScope(m), S.org); } });
   },
 
   /* справочники */
@@ -956,7 +999,7 @@ const A = {
     else openModal({ title: 'Удалить «' + c.name + '»?', label: 'Удалить', danger: true, body: '<p class="muted">Позиция нигде не использовалась и пропадёт из каталога. Действие нельзя отменить.</p>', save: () => { D.cat = D.cat.filter(x => x !== c); logAct(`Из каталога удалено «${c.name}»`, S.org, S.org); } });
   },
   'cat-restore'(el) { const c = catById(el.dataset.id); c.archived = false; logAct(`Позиция «${c.name}» возвращена из архива`, S.org, S.org); closeModal(); save(); render(); },
-  'cat-goto'(el) { const s = el.dataset.id; closeModal(); S.page = 'company'; S.ctab = 'menu'; S.mtab = 'day'; S.node = isOrg(s) ? null : s; render(); },
+  'cat-goto'(el) { closeModal(); S.page = 'company'; S.ctab = 'menu'; S.mtab = 'day'; S.node = null; S.menu = el.dataset.id; render(); },
   cpage(el) { S.cpage = (S.cpage || 0) + +el.dataset.id; render(); },
   gpick(el) { S.cgrp = el.dataset.id; render(); },
   gfold(el) { const id = el.dataset.id; (S.gopen = S.gopen || {})[id] = !(S.gopen[id] ?? (!gById(id).parent || gAnc(S.cgrp).includes(id))); render(); },
@@ -1009,31 +1052,30 @@ const A = {
   'combo-edit'(el) { const c = D.combos.find(x => x.id === el.dataset.id); openModal({ title: c.name, sheet: true, body: comboForm(c), save: fd => saveCombo(fd, c) }); },
   'combo-del'(el) {
     const c = D.combos.find(x => x.id === el.dataset.id);
-    openModal({ title: 'Удалить комплекс «' + c.name + '»?', label: 'Удалить', danger: true, body: '<p class="muted">Комплекс пропадёт на всех кассах ниже по структуре. Блюда останутся.</p>', save: () => { D.combos = D.combos.filter(x => x !== c); logAct(`Удалён комплекс «${c.name}»`, c.scope, S.org); } });
+    openModal({ title: 'Удалить комплекс «' + c.name + '»?', label: 'Удалить', danger: true, body: '<p class="muted">Комплекс пропадёт на всех кассах этого меню. Блюда останутся.</p>', save: () => { D.combos = D.combos.filter(x => x !== c); logAct(`Удалён комплекс «${c.name}»`, S.org, S.org); } });
   },
   'grp-add'() { $('#grps').insertAdjacentHTML('beforeend', grpRow({ name: '', rule: 'exact', n: 1, cats: [] }, grpN++)); },
   'grp-del'(el) { el.closest('.grp').remove(); },
   /* горячие клавиши */
   'hk-open'(el) { S.hkGrp = S.hkGrp === el.dataset.id ? null : el.dataset.id; render(); },
-  'hk-mode-add'() { const sc = scopeForMenu(); askName('Новый режим', '', v => { const m = { id: uid('hk'), scope: sc, name: v, groups: [] }; D.hk.push(m); S.hkMode = m.id; S.hkGrp = null; logAct(`Создан режим кассы «${v}»`, sc, S.org); }); },
-  'hk-mode-ren'() { askName('Название режима', hkCtx().cur.name, v => { const m = ownMode(); m.name = v; logAct(`Режим кассы переименован в «${v}»`, m.scope, S.org); }); },
+  'hk-mode-add'() { const m = menuCtx().m; askName('Новый режим', '', v => { const x = { id: uid('hk'), menu: m.id, name: v, groups: [] }; D.hk.push(x); S.hkMode = x.id; S.hkGrp = null; logAct(`Создан режим кассы «${v}»`, mScope(m), S.org); }); },
+  'hk-mode-ren'() { const { m, cur } = hkCtx(); askName('Название режима', cur.name, v => { cur.name = v; logAct(`Режим кассы переименован в «${v}»`, mScope(m), S.org); }); },
   'hk-mode-copy'() {
-    const { sc, cur } = hkCtx();
-    askName('Копия режима', cur.name + ' (копия)', v => { const m = { id: uid('hk'), scope: sc, name: v, groups: cur.groups.map(g => ({ id: uid('hg'), name: g.name, items: [...g.items] })) }; D.hk.push(m); S.hkMode = m.id; S.hkGrp = null; logAct(`Создан режим кассы «${v}» (копия «${cur.name}»)`, sc, S.org); });
+    const { m, cur } = hkCtx();
+    askName('Копия режима', cur.name + ' (копия)', v => { const x = { id: uid('hk'), menu: m.id, name: v, groups: cur.groups.map(g => ({ id: uid('hg'), name: g.name, items: [...g.items] })) }; D.hk.push(x); S.hkMode = x.id; S.hkGrp = null; logAct(`Создан режим кассы «${v}» (копия «${cur.name}»)`, mScope(m), S.org); });
   },
-  'hk-mode-main'() { const m = ownMode(); D.hk = [m, ...D.hk.filter(x => x !== m)]; logAct(`Режим «${m.name}» включается при входе`, m.scope, S.org); save(); render(); },
+  'hk-mode-main'() { const { m, cur } = hkCtx(); D.hk = [cur, ...D.hk.filter(x => x !== cur)]; logAct(`Режим «${cur.name}» включается при входе`, mScope(m), S.org); save(); render(); },
   'hk-mode-del'() {
-    const { cur } = hkCtx();
-    openModal({ title: cur.from ? 'Вернуть режим «' + cur.name + '» как выше?' : 'Удалить режим «' + cur.name + '»?', label: cur.from ? 'Вернуть' : 'Удалить', danger: true,
-      body: `<p class="muted">${cur.from ? 'Правки на этом уровне пропадут, режим снова будет таким, как на уровне выше.' : 'Режим пропадёт на кассах ниже по структуре. Блюда останутся.'}</p>`,
-      save: () => { D.hk = D.hk.filter(m => m !== cur); S.hkMode = cur.from || null; S.hkGrp = null; logAct(`${cur.from ? 'Сброшены правки режима' : 'Удалён режим кассы'} «${cur.name}»`, cur.scope, S.org); } });
+    const { m, cur } = hkCtx();
+    openModal({ title: 'Удалить режим «' + cur.name + '»?', label: 'Удалить', danger: true, body: '<p class="muted">Режим пропадёт на кассах этого меню. Блюда останутся.</p>',
+      save: () => { D.hk = D.hk.filter(x => x !== cur); S.hkMode = null; S.hkGrp = null; logAct(`Удалён режим кассы «${cur.name}»`, mScope(m), S.org); } });
   },
-  'hk-grp-add'() { const { sc, cur } = hkCtx(); openModal({ title: 'Новая группа в режиме «' + cur.name + '»', sheet: true, body: hkGroupForm({ name: '', items: [] }, sc), save: fd => saveHkGroup(fd, null) }); },
-  'hk-grp-edit'(el) { const { sc, cur } = hkCtx(), g = cur.groups.find(x => x.id === el.dataset.id); openModal({ title: g.name, sheet: true, body: hkGroupForm(g, sc), save: fd => saveHkGroup(fd, g.id) }); },
-  'hk-dish-del'(el) { const m = ownMode(), g = m.groups.find(x => x.id === el.dataset.id); g.items = g.items.filter(x => x !== el.dataset.dish); logAct(`Режим «${m.name}»: из группы «${g.name}» убрано блюдо`, m.scope, S.org); save(); render(); },
+  'hk-grp-add'() { const { m, cur } = hkCtx(); openModal({ title: 'Новая группа в режиме «' + cur.name + '»', sheet: true, body: hkGroupForm({ name: '', items: [] }, m), save: fd => saveHkGroup(fd, null) }); },
+  'hk-grp-edit'(el) { const { m, cur } = hkCtx(), g = cur.groups.find(x => x.id === el.dataset.id); openModal({ title: g.name, sheet: true, body: hkGroupForm(g, m), save: fd => saveHkGroup(fd, g.id) }); },
+  'hk-dish-del'(el) { const { m, cur } = hkCtx(), g = cur.groups.find(x => x.id === el.dataset.id); g.items = g.items.filter(x => x !== el.dataset.dish); logAct(`Режим «${cur.name}»: из группы «${g.name}» убрано блюдо`, mScope(m), S.org); save(); render(); },
   'hk-grp-del'(el) {
-    const { cur } = hkCtx(), g = cur.groups.find(x => x.id === el.dataset.id);
-    openModal({ title: 'Удалить группу «' + g.name + '»?', label: 'Удалить', danger: true, body: '<p class="muted">Плитка группы пропадёт из режима. Блюда останутся в меню.</p>', save: () => { const m = ownMode(); m.groups = m.groups.filter(x => x.id !== g.id); S.hkGrp = null; logAct(`Режим «${m.name}»: удалена группа «${g.name}»`, m.scope, S.org); } });
+    const { m, cur } = hkCtx(), g = cur.groups.find(x => x.id === el.dataset.id);
+    openModal({ title: 'Удалить группу «' + g.name + '»?', label: 'Удалить', danger: true, body: '<p class="muted">Плитка группы пропадёт из режима. Блюда останутся в меню.</p>', save: () => { cur.groups = cur.groups.filter(x => x.id !== g.id); S.hkGrp = null; logAct(`Режим «${cur.name}»: удалена группа «${g.name}»`, mScope(m), S.org); } });
   },
   'photo-clear'() { $('#f-photo').value = ''; $('#f-prev').innerHTML = ico('photo'); $('#f-file').value = ''; },
 
@@ -1182,8 +1224,8 @@ function findIndex() {
   D.orgs.forEach(x => add(x.name, 'Организация', '', 'home', 'предприятие', () => { S.org = x.id; S.node = null; S.opened = {}; S.page = 'company'; }));
   D.nodes.filter(n => n.org === o).forEach(n => add(n.name, TYPE_LABEL[n.type], chain(n.id).slice(0, -1).map(nameOf).join(' › '), ICON_OF[n.type], n.type === 'kassa' ? 'касса кассы' : '', () => { S.page = S.page === 'reports' ? 'reports' : 'company'; S.node = n.id; }));
   D.cat.filter(c => c.org === o && !c.archived).forEach(c => add(c.name, catTypeName(c.type), 'Справочники › Каталог', 'list', (c.barcodes || []).join(' '), () => { S.page = 'catalog'; S.cview = 'items'; S.cq = c.name; S.ctype = ''; S.cgrp = ''; }));
-  D.combos.filter(c => chain(c.scope).includes(o)).forEach(c => add(c.name, 'Комплекс', nameOf(c.scope), 'combo', 'бизнес-ланч', () => { S.page = 'company'; S.ctab = 'menu'; S.mtab = 'combo'; S.node = c.scope === o ? null : c.scope; }));
-  D.hk.filter(m => chain(m.scope).includes(o)).forEach(m => add(m.name, 'Режим касс', nameOf(m.scope) + ' › Горячие клавиши', 'menu', 'кнопки', () => { S.page = 'company'; S.ctab = 'menu'; S.mtab = 'keys'; S.node = m.scope === o ? null : m.scope; S.hkMode = m.id; S.hkGrp = null; }));
+  D.combos.filter(c => (menuById(c.menu) || {}).org === o).forEach(c => add(c.name, 'Комплекс', menuById(c.menu).name, 'combo', 'бизнес-ланч', () => { S.page = 'company'; S.ctab = 'menu'; S.mtab = 'combo'; S.node = null; S.menu = c.menu; }));
+  D.hk.filter(m => (menuById(m.menu) || {}).org === o).forEach(m => add(m.name, 'Режим касс', menuById(m.menu).name + ' › Горячие клавиши', 'menu', 'кнопки', () => { S.page = 'company'; S.ctab = 'menu'; S.mtab = 'keys'; S.node = null; S.menu = m.menu; S.hkMode = m.id; S.hkGrp = null; }));
   D.users.filter(u => u.org === o).forEach(u => add(u.name, 'Пользователь', '', 'users', 'кассир сотрудник', () => { S.page = 'users'; S.uTab = 'users'; }));
   D.templates.filter(t => t.org === o).forEach(t => add(t.name, 'Шаблон кассы', '', 'tpl', '', () => { S.page = 'company'; S.ctab = 'tpls'; }));
   return out;

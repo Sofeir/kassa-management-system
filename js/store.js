@@ -227,7 +227,11 @@ const COMBO_RULES = [['exact', 'ровно'], ['min', 'не меньше'], ['ma
 const ruleText = g => `${(COMBO_RULES.find(r => r[0] === g.rule) || COMBO_RULES[0])[1]} ${g.n}`;
 const combosFor = scopeId => { const ch = chain(hallOf(scopeId)); return D.combos.filter(c => ch.includes(c.scope)).sort((a, b) => ch.indexOf(a.scope) - ch.indexOf(b.scope) || a.name.localeCompare(b.name, 'ru')); };
 /* режимы горячих клавиш наследуются сверху вниз; первый в списке включается при входе кассира */
-const hkFor = scopeId => { const ch = chain(hallOf(scopeId)); return D.hk.filter(m => ch.includes(m.scope)); };
+/* режим, правленный ниже по структуре, — копия с полем from: на своём уровне она заменяет оригинал */
+const hkFor = scopeId => {
+  const ch = chain(hallOf(scopeId)), all = D.hk.filter(m => ch.includes(m.scope)), over = new Set(all.map(m => m.from));
+  return all.filter(m => !over.has(m.id));
+};
 function overAt(scope, item) { return D.over.find(o => o.scope === scope && o.item === item); }
 function setOver(scope, item, patch) {
   let o = overAt(scope, item);

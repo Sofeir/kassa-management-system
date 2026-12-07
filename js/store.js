@@ -199,6 +199,7 @@ function load() {
   if (!D || D.v !== 3) { D = seedData(); save(); }
   if (!D.combos) D.combos = [];
   if (!D.resched) D.resched = [];
+  { const n = {}; D.resched.forEach(r => { r.no = r.no || (n[r.org] = (n[r.org] || 0) + 1); }); }
   if (!D.hk) D.hk = seedData().hk;
   initDict(D);
   if (!D.menus) { initMenus(); save(); }

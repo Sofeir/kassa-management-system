@@ -41,9 +41,10 @@ const RTABS = [['sales', 'Продажи', 'rep'], ['security', 'Журнал б
 function render() {
   fixState();
   const page = PAGES.find(p => p[0] === S.page) || PAGES[0];
-  const ft = $('.ctree'), fs = ft ? ft.scrollTop : 0;
+  const ft = $('.ctree'), fs = ft ? ft.scrollTop : 0, keep = RS_KEEP ? [($('.content') || {}).scrollTop, ($('.rslist') || {}).scrollTop] : null; RS_KEEP = false;
   $('#app').innerHTML = `<div class="app">${sidebar()}<div class="main"><div class="top"><strong style="font-size:18px">${page[1]}</strong><span class="grow"></span><span class="chip">${ico('info', 'x')} Тестовая версия · данные демонстрационные</span><span class="muted">${esc(ME)}</span></div><div class="content">${pageHtml()}</div></div></div>${flyout()}`;
   const f2 = $('.ctree'); if (f2) f2.scrollTop = fs;
+  if (keep) { if ($('.content') && keep[0]) $('.content').scrollTop = keep[0]; if ($('.rslist') && keep[1]) $('.rslist').scrollTop = keep[1]; }
   saveUI();
 }
 
@@ -128,17 +129,22 @@ function pReportBlock() {
 /* ---------- Справочники ---------- */
 const catUsed = id => D.items.filter(i => i.cat === id).length;
 const catTypeName = t => (CAT_TYPES.find(x => x[0] === t) || ['', ''])[1];
-/* ---------- Переоценка: новая цена сразу или в назначенный день и час ---------- */
+/* ---------- Переоценка: документ. Позиции берутся из каталога, цена меняется с указанной даты и времени ---------- */
 const CAT_VIEWS = [['items', 'Каталог', 'list'], ['resched', 'Переоценка', 'percent'], ['units', 'Единицы измерения', 'ruler'], ['vats', 'НДС', 'percent'], ['packs', 'Фасовка', 'box'], ['groups', 'Категории', 'folder']];
 const nowLocal = () => new Date(Date.now() - new Date().getTimezoneOffset() * 6e4).toISOString().slice(0, 16);
 const rsNew = (c, r) => { const v = r.mode === 'pct' ? c.price * (1 + r.value / 100) : r.value; return Math.max(0, r.round ? Math.round(v) : Math.round(v * 100) / 100); };
 const rsAt = at => { const [d, t] = at.split('T'); return dmy(d) + ' ' + t; };
-/* Меняет цены справочника; цены, заданные в меню руками, не трогает. От активности меню не зависит. */
+const rsWhat = r => r.mode === 'pct' ? `${r.value > 0 ? '+' : ''}${r.value}%` : `цена ${rub(r.value)}`;
+const rsNo = () => Math.max(0, ...D.resched.filter(r => r.org === S.org).map(r => r.no || 0)) + 1;
+const rsGood = (mode, raw) => { const v = num(raw); return String(raw).trim() !== '' && Number.isFinite(v) && (mode === 'set' ? v >= 0 : v > -100); };
+let RS_KEEP = false; /* после выбора позиции не прыгать наверх: render() вернёт прокрутку */
+/* Меняет цены справочника и запоминает, что было и что стало. Цены, заданные в меню руками, не трогает. */
 function runResched(r) {
   const cs = r.cats.map(catById).filter(Boolean);
-  cs.forEach(c => { c.price = rsNew(c, r); });
-  r.done = true;
-  logAct(`Переоценка: ${r.mode === 'pct' ? (r.value > 0 ? '+' : '') + r.value + '%' : 'новая цена ' + rub(r.value)}, позиций ${cs.length}`, r.org, r.org);
+  r.rows = cs.map(c => ({ cat: c.id, name: c.name, old: c.price, to: rsNew(c, r) }));
+  cs.forEach((c, i) => { c.price = r.rows[i].to; });
+  r.done = true; r.doneAt = nowLocal();
+  logAct(`Переоценка №${r.no || ''} проведена: ${rsWhat(r)}, позиций ${cs.length}`, r.org, r.org);
   save();
 }
 function dueResched() {
@@ -146,37 +152,67 @@ function dueResched() {
   if (due.length) { due.forEach(runResched); render(); }
 }
 function pResched() {
-  const list = D.resched.filter(r => r.org === S.org).sort((a, b) => (a.done - b.done) || a.at.localeCompare(b.at));
+  const list = D.resched.filter(r => r.org === S.org).sort((a, b) => (a.done - b.done) || (a.done ? b.at.localeCompare(a.at) : a.at.localeCompare(b.at)));
   const rows = list.map(r => {
     const names = r.cats.map(id => (catById(id) || { name: '—' }).name);
-    return `<tr class="${r.done ? 'dim' : ''}"><td class="num">${esc(rsAt(r.at))}</td><td>${r.mode === 'pct' ? `<b>${r.value > 0 ? '+' : ''}${r.value}%</b>` : `<b>${rub(r.value)}</b>`}</td>
+    return `<tr class="rsl-row ${r.done ? 'dim' : ''}" data-act="rs-open" data-id="${r.id}"><td class="num"><b>№${r.no || ''}</b></td><td class="num">${esc(rsAt(r.at))}</td><td><b>${esc(rsWhat(r))}</b></td>
       <td>${esc(names.slice(0, 3).join(', '))}${names.length > 3 ? ` <span class="muted">и ещё ${names.length - 3}</span>` : ''}</td>
-      <td>${r.done ? '<span class="tag n">выполнена</span>' : '<span class="tag w">ждёт</span>'}</td>
-      <td class="acts">${r.done ? '' : `<button class="ibtn bad" data-act="rs-del" data-id="${r.id}" title="Отменить">${ico('trash')}</button>`}</td></tr>`;
+      <td>${r.done ? '<span class="tag n">проведена</span>' : '<span class="tag w">ждёт даты</span>'}</td>
+      <td class="acts">${r.done ? '' : `<button class="ibtn bad" data-act="rs-del" data-id="${r.id}" title="Отменить документ" aria-label="Отменить документ">${ico('trash')}</button>`}</td></tr>`;
   }).join('');
-  return `<div class="note">${ico('info')}<span>Новая цена в справочнике, сразу или в назначенное время, например 1 января в 03:00. Работает независимо от того, активно меню или нет. Цены, которые в меню заданы вручную, остаются как есть.</span></div>
-    <div class="card flush">${rows ? `<table><tr><th>Когда</th><th>Что поменять</th><th>Позиции</th><th>Состояние</th><th class="acts"></th></tr>${rows}</table>` : '<div class="empty">Переоценок пока нет.</div>'}</div>`;
+  return `<div class="note">${ico('info')}<span>Переоценка — документ: выберите позиции из каталога, укажите, как менять цену, и с какой даты и времени. Цена в справочнике поменяется в назначенный момент. Цены, которые в меню заданы вручную, остаются как есть. Нажмите на строку, чтобы открыть документ.</span></div>
+    <div class="card flush">${rows ? `<table class="rst"><tr><th>№</th><th>Начало</th><th>Что поменять</th><th>Позиции</th><th>Состояние</th><th class="acts"></th></tr>${rows}</table>` : '<div class="empty">Переоценок пока нет. Нажмите «Новая переоценка».</div>'}</div>`;
 }
-function rsForm() {
-  const cs = D.cat.filter(c => c.org === S.org && !c.archived).sort(byName);
-  return `<div class="field"><span class="lbl">Позиции</span><div class="checks" style="max-height:170px;overflow:auto">${cs.map(c => `<label class="chk"><input type="checkbox" name="cat" value="${c.id}"><span>${esc(c.name)}</span><span class="tag n">${rub(c.price)}</span></label>`).join('')}</div>
-      <div><button type="button" class="btn sm" data-act="chk-all">Выбрать все</button></div></div>
-    <div class="frow"><div class="field"><label for="f-mode">Как менять</label><select class="input" id="f-mode" name="mode"><option value="pct">На процент (минус — скидка)</option><option value="set">Новая цена</option></select></div>
-      <div class="field"><label for="f-val">Значение</label><input class="input" id="f-val" name="value" inputmode="decimal" required placeholder="Например 10"></div></div>
-    <div class="frow"><div class="field"><label for="f-date">Дата</label><input class="input" id="f-date" name="date" type="date"></div>
-      <div class="field"><label for="f-time">Время</label><input class="input" id="f-time" name="time" inputmode="numeric" placeholder="03:00"></div></div>
-    <div class="muted sm" style="margin:-6px 0 12px">Дату и время оставьте пустыми, чтобы применить сразу.</div>
-    <label class="chk"><input type="checkbox" name="round" checked><span>Округлить до рубля</span></label>`;
+function cResched() {
+  const back = `<button class="btn" data-act="rs-back">${ico('chev', 'back')}К списку</button>`;
+  if (S.rsd) return [back, rsEditor()];
+  const v = S.rsv && D.resched.find(r => r.id === S.rsv && r.org === S.org);
+  if (v) return [back, rsView(v)];
+  S.rsv = null;
+  return [`<button class="btn p" data-act="rs-new">${ico('plus')}Новая переоценка</button>`, pResched()];
 }
-function saveResched(fd) {
-  const cats = fd.getAll('cat'), mode = fd.get('mode'), value = num(fd.get('value')), date = String(fd.get('date')), time = String(fd.get('time')).trim();
+const rsRow = (c, on, ok, r, pick) => `<label class="rsrow ${on ? 'on' : ''}">${pick ? `<input type="checkbox" data-act="rs-pick" data-id="${c.id}" ${on ? 'checked' : ''}>` : ''}<span class="rsn"><b>${esc(c.name)}</b><span class="muted sm">${esc(catTypeName(c.type))}${c.group && gById(c.group) ? ' · ' + esc(gPath(c.group)) : ''}</span></span><span class="num rso">${rub(c.price)}</span><span class="num rsw">${on && ok ? `<span class="muted">→</span> <b>${rub(rsNew(c, r))}</b>` : ''}</span></label>`;
+function rsFound(d) {
+  const q = d.q.trim().toLowerCase(), ids = d.grp ? gSub(d.grp) : null;
+  return D.cat.filter(c => c.org === S.org && !c.archived && (!d.ty || c.type === d.ty) && (!ids || ids.includes(c.group)) && (!q || (c.name + ' ' + c.print + ' ' + c.barcodes.join(' ')).toLowerCase().includes(q))).sort(byName);
+}
+function rsEditor() {
+  const d = S.rsd, found = rsFound(d);
+  const ok = rsGood(d.mode, d.value), r = { mode: d.mode, value: num(d.value), round: d.round };
+  const seg = `<div class="seg">${[['', 'Все']].concat(CAT_TYPES).map(([id, l]) => `<button class="${d.ty === id ? 'on' : ''}" data-act="rs-ty" data-id="${id}">${l}</button>`).join('')}</div>`;
+  const grp = `<select class="input" data-rsd="grp" aria-label="Категория"><option value="">Все категории</option>${gWalk().map(([g]) => `<option value="${g.id}" ${g.id === d.grp ? 'selected' : ''}>${esc(gPath(g.id))}</option>`).join('')}</select>`;
+  const sel = d.sel.filter(id => catById(id)).length;
+  return `<div class="card rsset"><div class="rshead"><b>Переоценка №${rsNo()}</b><span class="muted">новый документ</span></div>
+      <div class="rsgrid"><div class="field"><label for="rs-mode">Как менять</label><select class="input" id="rs-mode" data-rsd="mode"><option value="pct" ${d.mode === 'pct' ? 'selected' : ''}>На процент</option><option value="set" ${d.mode === 'set' ? 'selected' : ''}>Новая цена</option></select></div>
+        <div class="field"><label for="rs-val">${d.mode === 'pct' ? 'Процент' : 'Цена, ₽'}</label><input class="input" id="rs-val" data-rsd="value" inputmode="decimal" placeholder="${d.mode === 'pct' ? '10 или −5' : '250'}" value="${esc(d.value)}"></div>
+        <div class="field"><label for="rs-date">Начало, дата</label><input class="input" id="rs-date" type="date" data-rsd="date" value="${esc(d.date)}"></div>
+        <div class="field"><label for="rs-time">Время</label><input class="input" id="rs-time" data-rsd="time" inputmode="numeric" placeholder="03:00" value="${esc(d.time)}"></div></div>
+      <div class="muted sm" style="margin:-4px 0 0">Процент: минус — скидка. Дату и время оставьте пустыми, чтобы цена поменялась сразу после «Провести».</div>
+      <label class="chk"><input type="checkbox" data-rsd="round" ${d.round ? 'checked' : ''}><span>Округлить до рубля</span></label></div>
+    <div class="cbar">${seg}<div class="acts">${grp}<input class="input" type="search" placeholder="Название или штрихкод" aria-label="Поиск позиции" data-rsd="q" value="${esc(d.q)}"></div></div>
+    <div class="rsbar"><span class="muted">Найдено: ${found.length}. Выбрано: <b>${sel}</b></span><span class="grow"></span><button class="btn sm" data-act="rs-all">Выбрать найденные</button><button class="btn sm" data-act="rs-none" ${sel ? '' : 'disabled'}>Снять выбор</button></div>
+    <div class="card flush rslist">${found.length ? found.map(c => rsRow(c, d.sel.includes(c.id), ok, r, true)).join('') : '<div class="empty">Ничего не найдено.</div>'}</div>
+    <div class="rsfoot"><span class="muted">${!sel ? 'Отметьте позиции.' : !ok ? 'Укажите, на сколько менять цену.' : `Цены изменятся у позиций: ${sel}.`}</span><span class="grow"></span><button class="btn" data-act="rs-back">Отмена</button><button class="btn p" data-act="rs-save">${d.date ? 'Назначить' : 'Провести'}</button></div>`;
+}
+function rsView(r) {
+  const rows = r.done ? (r.rows || []) : r.cats.map(catById).filter(Boolean).map(c => ({ cat: c.id, name: c.name, old: c.price, to: rsNew(c, r) }));
+  const list = rows.map(x => `<div class="rsrow"><span class="rsn"><b>${esc(x.name)}</b></span><span class="num rso">${rub(x.old)}</span><span class="num rsw"><span class="muted">→</span> <b>${rub(x.to)}</b></span></div>`).join('');
+  return `<div class="card rsset"><div class="rshead"><b>Переоценка №${r.no || ''}</b>${r.done ? '<span class="tag n">проведена</span>' : '<span class="tag w">ждёт даты</span>'}</div>
+      <dl class="spec"><dt>Что поменять</dt><dd>${esc(rsWhat(r))}${r.round ? ', с округлением до рубля' : ''}</dd><dt>Начало</dt><dd>${esc(rsAt(r.at))}</dd>${r.done ? `<dt>Проведена</dt><dd>${esc(rsAt(r.doneAt))}</dd>` : ''}<dt>Позиций</dt><dd>${rows.length}</dd>${r.by ? `<dt>Создал</dt><dd>${esc(r.by)}</dd>` : ''}</dl>
+      ${r.done ? '' : `<div><button class="btn bad" data-act="rs-del" data-id="${r.id}">${ico('trash')}Отменить документ</button></div>`}</div>
+    <div class="muted sm" style="margin:0 2px 8px">${r.done ? 'Цена до и после, как было при проведении.' : 'Цена сейчас и после переоценки.'}</div>
+    <div class="card flush rslist">${list || '<div class="empty">Позиций нет.</div>'}</div>`;
+}
+function saveResched() {
+  const d = S.rsd, cats = d.sel.filter(id => catById(id)), time = d.time.trim();
   if (!cats.length) { toast('Выберите хотя бы одну позицию'); return false; }
-  if (!Number.isFinite(value) || (mode === 'set' && value < 0) || (mode === 'pct' && value <= -100)) { toast('Проверьте значение'); return false; }
-  if ((date || time) && !(date && /^([01]?\d|2[0-3]):[0-5]\d$/.test(time))) { toast('Укажите и дату, и время в виде 03:00'); return false; }
-  const r = { id: uid('rs'), org: S.org, cats, mode, value, round: !!fd.get('round'), at: date ? date + 'T' + time.padStart(5, '0') : nowLocal(), done: false };
-  if (date && r.at <= nowLocal()) { toast('Время уже прошло. Оставьте поля пустыми, чтобы применить сразу.'); return false; }
+  if (!rsGood(d.mode, d.value)) { toast(d.mode === 'pct' ? 'Проверьте процент: он больше −100' : 'Проверьте цену'); return false; }
+  if ((d.date || time) && !(d.date && /^([01]?\d|2[0-3]):[0-5]\d$/.test(time))) { toast('Укажите и дату, и время в виде 03:00'); return false; }
+  const r = { id: uid('rs'), no: rsNo(), org: S.org, cats, mode: d.mode, value: num(d.value), round: d.round, at: d.date ? d.date + 'T' + time.padStart(5, '0') : nowLocal(), done: false, by: ME, made: nowLocal() };
+  if (d.date && r.at <= nowLocal()) { toast('Это время уже прошло. Оставьте дату пустой, чтобы поменять сразу.'); return false; }
   D.resched.push(r);
-  if (date) logAct(`Назначена переоценка на ${rsAt(r.at)}, позиций ${cats.length}`, S.org, S.org); else runResched(r);
+  if (d.date) logAct(`Назначена переоценка №${r.no} на ${rsAt(r.at)}, позиций ${cats.length}`, S.org, S.org); else runResched(r);
+  S.rsd = null; S.rsv = r.id; save(); render();
 }
 /* ---------- Справочники: каталог, переоценка, единицы, НДС, фасовка, категории ---------- */
 const CAT_PAGE = 50;
@@ -308,8 +344,6 @@ function saveCat(fd, c) {
   else { D.cat.push({ id: uid('c'), org: S.org, archived: false, hist: false, ...data }); logAct(`В каталог добавлено «${name}»`, S.org, S.org); }
 }
 
-/* переоценка пока прежняя: документ с выбором позиций будет следующим шагом */
-function cResched() { return [`<button class="btn p" data-act="rs-add">${ico('plus')}Переоценка</button>`, pResched()]; }
 
 /* единицы измерения и ставки НДС: редактируемые списки */
 const DICT = {
@@ -1043,8 +1077,19 @@ const A = {
     openModal({ title: 'Удалить «' + g.name + '»?', label: 'Удалить', danger: true, body: '<p class="muted">Категория пуста. Действие нельзя отменить.</p>', save: () => { D.groups = D.groups.filter(x => x !== g); logAct('Удалена категория «' + g.name + '»', S.org, S.org); } });
   },
   /* переоценка */
-  'rs-add'() { openModal({ title: 'Переоценка', sheet: true, label: 'Применить', body: rsForm(), save: fd => saveResched(fd) }); },
-  'rs-del'(el) { D.resched = D.resched.filter(r => r.id !== el.dataset.id); logAct('Отменена запланированная переоценка', S.org, S.org); save(); render(); },
+  'rs-new'() { S.rsd = { sel: [], mode: 'pct', value: '', round: true, date: '', time: '', q: '', ty: '', grp: '' }; S.rsv = null; render(); },
+  'rs-back'() { S.rsd = null; S.rsv = null; render(); },
+  'rs-open'(el) { S.rsv = el.dataset.id; render(); },
+  'rs-del'(el) {
+    const r = D.resched.find(x => x.id === el.dataset.id); if (!r) return;
+    openModal({ title: 'Отменить переоценку №' + (r.no || '') + '?', label: 'Отменить документ', danger: true, body: '<p class="muted">Цены в справочнике не изменятся. Документ исчезнет из списка.</p>',
+      save: () => { D.resched = D.resched.filter(x => x !== r); if (S.rsv === r.id) S.rsv = null; logAct('Отменена переоценка №' + (r.no || '') + ' на ' + rsAt(r.at), S.org, S.org); } });
+  },
+  'rs-ty'(el) { S.rsd.ty = el.dataset.id; RS_KEEP = true; render(); },
+  'rs-pick'(el) { const d = S.rsd, id = el.dataset.id; d.sel = el.checked ? [...new Set([...d.sel, id])] : d.sel.filter(x => x !== id); RS_KEEP = true; render(); },
+  'rs-all'() { const d = S.rsd; d.sel = [...new Set([...d.sel, ...rsFound(d).map(c => c.id)])]; RS_KEEP = true; render(); },
+  'rs-none'() { S.rsd.sel = []; RS_KEEP = true; render(); },
+  'rs-save'() { saveResched(); },
   'chk-all'(el) { const bx = [...el.closest('.field').querySelectorAll('input[type=checkbox]')], on = bx.some(b => !b.checked); bx.forEach(b => { b.checked = on; }); el.textContent = on ? 'Снять все' : 'Выбрать все'; },
 
   /* комплексы */
@@ -1275,6 +1320,10 @@ document.addEventListener('change', e => {
 document.addEventListener('change', e => {
   const k = e.target.dataset.chg; if (!k) return;
   S[k] = e.target.type === 'checkbox' ? e.target.checked : e.target.value; render();
+});
+document.addEventListener('change', e => {
+  const k = e.target.dataset.rsd; if (!k || !S.rsd) return;
+  S.rsd[k] = e.target.type === 'checkbox' ? e.target.checked : e.target.value; RS_KEEP = true; render();
 });
 document.addEventListener('submit', e => { if (e.target.id === 'mform') { e.preventDefault(); submitModal(); } });
 document.addEventListener('input', e => { if (e.target.id === 'find-q') findShow(); if (e.target.matches('textarea.input')) grow(e.target); });

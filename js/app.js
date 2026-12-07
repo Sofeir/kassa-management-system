@@ -54,6 +54,7 @@ const RTABS = [['sales', 'Продажи', 'rep'], ['security', 'Журнал б
 /* ---------- каркас ---------- */
 function render() {
   fixState();
+  if (S.hkd && !(S.page === 'company' && S.ctab === 'menu' && S.mtab === 'keys')) S.hkd = null;
   const page = PAGES.find(p => p[0] === S.page) || PAGES[0];
   const ft = $('.ctree'), fs = ft ? ft.scrollTop : 0, keep = RS_KEEP ? [($('.content') || {}).scrollTop, ($('.rslist') || {}).scrollTop] : null; RS_KEEP = false;
   $('#app').innerHTML = `<div class="app${RO() ? ' ro' : ''}">${sidebar()}<div class="main"><div class="top"><strong style="font-size:18px">${page[1]}</strong><span class="grow"></span><span class="chip">${ico('info', 'x')} Тестовая версия · данные демонстрационные</span>${RO() ? `<span class="chip ro">${ico('eye', 'x')} Только просмотр</span>` : ''}<select class="input asel" data-chg="as" aria-label="Работать как">${D.staff.map(x => `<option value="${x.id}" ${x.id === staffNow().id ? 'selected' : ''}>${esc(x.name)}</option>`).join('')}</select></div><div class="content">${pageHtml()}</div></div></div>${flyout()}`;
@@ -659,35 +660,53 @@ function saveCombo(fd, c) {
   else { D.combos.push({ id: uid('cb'), menu: m.id, name, price, groups }); logAct(`Создан комплекс «${name}» (${rub(price)})`, mScope(m), S.org); }
 }
 
-/* ---------- Горячие клавиши: режимы кассы, в режиме плитки-группы, в группе блюда ---------- */
+/* ---------- Горячие клавиши: экран кассы. Смотреть можно всегда, править — только в режиме настройки (черновик, отмена, сохранить) ---------- */
 const HK_COLORS = ['#3fbf8f', '#e0a43a', '#5aa0e6', '#c77be0', '#e5705f', '#4fc3c3'];
 function hkCtx() {
   const m = menuCtx().m, modes = m ? hkFor(m.id) : [];
   return { m, modes, cur: modes.find(x => x.id === S.hkMode) || modes[0] };
 }
+const hkColor = (g, i) => g.color || HK_COLORS[i % HK_COLORS.length];
+const hkPush = () => S.hkd.undo.push(JSON.stringify(S.hkd.groups));
+const hkCopyGroups = gs => gs.map((g, i) => ({ ...g, id: uid('hg'), color: hkColor(g, i), items: [...g.items] }));
 function mKeys(m) {
   const { modes, cur } = hkCtx();
-  const inMenu = new Map(menuRows(m.id).map(r => [r.item.cat, r]));
+  if (S.hkd && (!cur || S.hkd.id !== cur.id)) S.hkd = null;
   const act = `<button class="btn p" data-act="hk-mode-add">${ico('plus')}Режим</button>`;
-  const intro = `<div class="note">${ico('info')}<span>Режим — набор быстрых кнопок на кассе: завтрак, обед, ужин, буфет. В режиме плитки-группы, в группе блюда из меню «${esc(m.name)}». Кассир переключает режим сам, при входе включается первый в списке. Нажмите на плитку, чтобы увидеть блюда.</span></div>`;
+  const intro = `<div class="note">${ico('info')}<span>Так выглядит экран кассы: режим, плитки-группы, в группе блюда из меню «${esc(m.name)}». Нажмите «Настроить кнопки», чтобы менять: до сохранения ничего не меняется, правки можно отменить.</span></div>`;
   if (!cur) return [act, `${intro}<div class="card"><div class="empty">Режимов пока нет. Добавьте первый.</div></div>`];
-  const seg = `<div class="seg">${modes.map(x => `<button class="${x === cur ? 'on' : ''}" data-act="tab" data-key="hkMode" data-id="${x.id}">${esc(x.name)}</button>`).join('')}</div>`;
-  const bar = `<div class="hk-top"><div class="hk-t"><b>${esc(cur.name)}</b>${cur === modes[0] ? '<span class="tag">при входе</span>' : ''}</div>
+  const ed = !!S.hkd, groups = ed ? S.hkd.groups : cur.groups;
+  const inMenu = new Map(menuRows(m.id).map(r => [r.item.cat, r]));
+  const open = groups.find(g => g.id === S.hkGrp);
+  const modeBtns = `<div class="hkmodes">${modes.map(x => `<button class="hkmode ${x === cur ? 'on' : ''}" data-act="hk-mode" data-id="${x.id}" ${ed && x !== cur ? 'disabled' : ''}>${esc(x.name)}</button>`).join('')}</div>`;
+  const manage = ed ? '' : `<div class="hk-top"><div class="hk-t"><b>${esc(cur.name)}</b>${cur === modes[0] ? '<span class="tag">при входе</span>' : ''}</div>
     <div class="hk-a"><button class="btn" data-act="hk-mode-ren">${ico('pencil')}Переименовать</button>
       ${cur === modes[0] ? '' : '<button class="btn" data-act="hk-mode-main">Сделать основным</button>'}
       <button class="btn" data-act="hk-mode-copy">Дублировать</button>
       <button class="btn bad" data-act="hk-mode-del">Удалить</button></div></div>`;
-  const open = cur.groups.find(g => g.id === S.hkGrp);
-  const tiles = cur.groups.map((g, i) => `<button class="hkgt ${open === g ? 'on' : ''}" style="--c:${HK_COLORS[i % HK_COLORS.length]}" data-act="hk-open" data-id="${g.id}" aria-expanded="${open === g}"><span class="gi">${ico('menu')}</span><span class="gn"><b>${esc(g.name)}</b><em>${g.items.length} ${plural(g.items.length, 'блюдо', 'блюда', 'блюд')}</em></span></button>`).join('')
-    + `<button class="hkgt add" data-act="hk-grp-add">${ico('plus')}<b>Группа</b></button>`;
-  const dish = (g, id) => {
-    const r = inMenu.get(id), c = catById(id);
-    return `<div class="hkd ${r ? '' : 'off'}"><span class="dn">${esc(r ? itemName(r.item) : c ? c.name : '—')}</span>${r ? `<b class="num">${rub(r.price)}</b>` : '<span class="tag w">нет в меню</span>'}<button class="ibtn" data-act="hk-dish-del" data-id="${g.id}" data-dish="${id}" title="Убрать из группы" aria-label="Убрать из группы">${ico('close')}</button></div>`;
-  };
-  const panel = open ? `<div class="card hkopen"><div class="hkoh"><div><b>${esc(open.name)}</b><div class="muted sm">Блюда в группе: ${open.items.length}</div></div>
-      <button class="btn" data-act="hk-grp-edit" data-id="${open.id}">${ico('pencil')}Состав и название</button><button class="btn bad" data-act="hk-grp-del" data-id="${open.id}">${ico('trash')}Удалить группу</button></div>
-      <div class="hkds">${open.items.map(id => dish(open, id)).join('')}<button class="hkd add" data-act="hk-grp-edit" data-id="${open.id}">${ico('plus')}<b>Блюдо</b></button></div></div>` : '';
-  return [act, `${intro}${seg}<div class="card hk-bar">${bar}<div class="hkgrid">${tiles}</div></div>${panel}`];
+  const tools = (...b) => ed ? `<span class="hkt-b">${b.join('')}</span>` : '';
+  const ib = (a, ic, t, id, extra = '') => `<button class="ibtn ${a === 'hk-grp-del' || a === 'hk-dish-del' ? 'bad' : ''}" data-act="${a}" data-id="${id}" ${extra} title="${t}" aria-label="${t}">${ico(ic)}</button>`;
+  const top = `<div class="hkscr-top">${modeBtns}<span class="grow"></span>${ed ? '<span class="tag w">Режим настройки</span>' : `<button class="btn p" data-act="hk-edit">${ico('pencil')}Настроить кнопки</button>`}</div>`;
+  const rib = open ? `<div class="hkrib"><button class="hkrb-back" data-act="hk-open" data-id="" title="Назад" aria-label="Назад">${ico('chev', 'back')}</button><div class="hkrb-l">${groups.map((g, i) => `<button class="hkrb ${g === open ? 'on' : ''}" style="--c:${hkColor(g, i)}" data-act="hk-open" data-id="${g.id}"><i></i><span>${esc(g.name)}</span></button>`).join('')}</div></div>` : '';
+  let tiles;
+  if (!open) {
+    tiles = groups.map((g, i) => {
+      const n = g.items.length, cnt = `${n} ${plural(n, 'блюдо', 'блюда', 'блюд')}`;
+      const inner = `<span class="gi">${ico('folder')}</span><span class="nm">${esc(g.name)}</span><span class="bot"><span class="cn">${cnt}</span>${tools(ib('hk-grp-edit', 'pencil', 'Название, цвет и блюда', g.id), ib('hk-grp-del', 'trash', 'Удалить группу', g.id))}</span>`;
+      const st = `style="--c:${hkColor(g, i)}"`;
+      return ed ? `<div class="hkt group edit" ${st} draggable="true" data-hkdrag="g" data-id="${g.id}" data-act="hk-open">${inner}</div>` : `<button class="hkt group" ${st} data-act="hk-open" data-id="${g.id}">${inner}</button>`;
+    }).join('') + (ed ? `<button class="hkt add" data-act="hk-grp-add">${ico('plus')}<b>Группа</b></button>` : '');
+    if (!groups.length && !ed) tiles = `<div class="hkempty">${ico('folder')}<b>Кнопок пока нет</b><span>Нажмите «Настроить кнопки» и добавьте первую группу.</span></div>`;
+  } else {
+    tiles = open.items.map(id => {
+      const r = inMenu.get(id), c = catById(id);
+      return `<div class="hkt dish ${r ? '' : 'off'} ${ed ? 'edit' : ''}" ${ed ? `draggable="true" data-hkdrag="d" data-id="${id}"` : ''}><span class="nm">${esc(r ? itemName(r.item) : c ? c.name : '—')}</span><span class="bot">${r ? `<span class="pr num">${rub(r.price)}</span>` : '<span class="cn">не продаётся</span>'}${tools(ib('hk-dish-del', 'trash', 'Убрать из группы', open.id, `data-dish="${id}"`))}</span></div>`;
+    }).join('') + (ed ? `<button class="hkt add" data-act="hk-grp-edit" data-id="${open.id}">${ico('plus')}<b>Блюдо</b></button>` : '');
+    if (!open.items.length && !ed) tiles = `<div class="hkempty">${ico('folder')}<b>В группе пока пусто</b><span>Нажмите «Настроить кнопки», чтобы добавить блюда.</span></div>`;
+  }
+  const foot = ed ? `<div class="hkscr-foot"><span class="muted sm hkh">Перетаскивайте плитки, чтобы поменять порядок.</span><span class="hkf-b">
+    <button class="btn" data-act="hk-undo" ${S.hkd.undo.length ? '' : 'disabled'}>${ico('undo')}Отменить действие</button><button class="btn" data-act="hk-cancel">Отмена</button><button class="btn p" data-act="hk-commit">Сохранить</button></span></div>` : '';
+  return [act, `${intro}${manage}<div class="hkscr ${ed ? 'edit' : ''}">${top}${rib}<div class="hkscr-grid">${tiles}</div>${foot}</div>`];
 }
 function hkGroupForm(g, m) {
   const rows = menuRows(m.id), have = new Set(rows.map(r => r.item.cat));
@@ -695,17 +714,47 @@ function hkGroupForm(g, m) {
   const secs = SECTIONS.map(s => [s, rows.filter(r => r.item.section === s)]).filter(x => x[1].length);
   const lost = g.items.filter(id => !have.has(id));
   return `<div class="field"><label for="f-name">Название группы</label><input class="input" id="f-name" name="name" required placeholder="Например: Первые блюда" value="${esc(g.name)}"></div>
+    <div class="field"><label>Цвет плитки</label><div class="hkcols">${HK_COLORS.map(c => `<label class="hksw" title="${c}"><input type="radio" name="color" value="${c}" ${g.color === c ? 'checked' : ''}><i style="--c:${c}"></i></label>`).join('')}</div></div>
     ${secs.map(([s, rs]) => `<div class="lvl pkh">${esc(s)}</div><div class="pkgrid">${rs.map(r => pk(r.item.cat, itemName(r.item), r.price)).join('')}</div>`).join('') || '<div class="muted">В меню нет блюд. Сначала добавьте их в «Меню».</div>'}
     ${lost.length ? `<div class="lvl pkh">Убрали из меню</div><div class="pkgrid">${lost.map(id => pk(id, (catById(id) || { name: '—' }).name, null)).join('')}</div>` : ''}`;
 }
+/* правит только черновик: в данные попадает при «Сохранить» */
 function saveHkGroup(fd, gid) {
-  const name = String(fd.get('name')).trim(), items = fd.getAll('d');
+  const name = String(fd.get('name')).trim(), items = fd.getAll('d'), color = fd.get('color');
   if (!name) { toast('Введите название группы'); return false; }
   if (!items.length) { toast('Выберите хотя бы одно блюдо'); return false; }
-  const { m, cur: mode } = hkCtx(), g = gid && mode.groups.find(x => x.id === gid);
-  if (g) { g.name = name; g.items = items; logAct(`Режим «${mode.name}»: изменена группа «${name}»`, mScope(m), S.org); }
-  else { const n = { id: uid('hg'), name, items }; mode.groups.push(n); S.hkGrp = n.id; logAct(`Режим «${mode.name}»: добавлена группа «${name}»`, mScope(m), S.org); }
+  hkPush();
+  const g = gid && S.hkd.groups.find(x => x.id === gid);
+  if (g) { g.name = name; g.items = items; if (color) g.color = color; }
+  else { const n = { id: uid('hg'), name, items, color: color || HK_COLORS[S.hkd.groups.length % HK_COLORS.length] }; S.hkd.groups.push(n); S.hkGrp = n.id; }
 }
+/* перетаскивание плиток в режиме настройки */
+let HK_DRAG = null;
+const hkClear = () => document.querySelectorAll('.hkt.over,.hkt.after,.hkt.drag').forEach(x => x.classList.remove('over', 'after', 'drag'));
+document.addEventListener('dragstart', e => {
+  const t = e.target.closest && e.target.closest('[data-hkdrag]'); if (!t || !S.hkd) return;
+  HK_DRAG = { id: t.dataset.id, kind: t.dataset.hkdrag }; e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', t.dataset.id); t.classList.add('drag');
+});
+document.addEventListener('dragover', e => {
+  if (!HK_DRAG) return;
+  const t = e.target.closest('[data-hkdrag]'); if (!t || t.dataset.hkdrag !== HK_DRAG.kind || t.dataset.id === HK_DRAG.id) return;
+  e.preventDefault(); const r = t.getBoundingClientRect(); document.querySelectorAll('.hkt.over,.hkt.after').forEach(x => x.classList.remove('over', 'after'));
+  t.classList.add(e.clientX > r.left + r.width / 2 ? 'after' : 'over');
+});
+document.addEventListener('drop', e => {
+  if (!HK_DRAG || !S.hkd) return;
+  const t = e.target.closest('[data-hkdrag]'); if (!t || t.dataset.hkdrag !== HK_DRAG.kind || t.dataset.id === HK_DRAG.id) { hkClear(); HK_DRAG = null; return; }
+  e.preventDefault();
+  const after = t.classList.contains('after'), open = S.hkd.groups.find(g => g.id === S.hkGrp), list = HK_DRAG.kind === 'g' ? S.hkd.groups : open && open.items;
+  const idOf = x => HK_DRAG.kind === 'g' ? x.id : x;
+  if (list) {
+    hkPush();
+    const from = list.findIndex(x => idOf(x) === HK_DRAG.id), [it] = list.splice(from, 1), to = list.findIndex(x => idOf(x) === t.dataset.id);
+    list.splice(to + (after ? 1 : 0), 0, it);
+  }
+  HK_DRAG = null; render();
+});
+document.addEventListener('dragend', () => { HK_DRAG = null; hkClear(); });
 
 
 /* ---------- Пользователи и профили ---------- */
@@ -1049,7 +1098,7 @@ const A = {
       const c = { id: uid('m'), org: m.org, name: v, nodes: [] }; D.menus.push(c);
       D.items.filter(i => i.menu === m.id).forEach(i => D.items.push({ ...i, id: uid('i'), menu: c.id }));
       combosFor(m.id).forEach(x => D.combos.push({ ...x, id: uid('cb'), menu: c.id, groups: x.groups.map(g => ({ ...g, id: uid('g'), cats: [...g.cats] })) }));
-      hkFor(m.id).forEach(x => D.hk.push({ ...x, id: uid('hk'), menu: c.id, groups: x.groups.map(g => ({ id: uid('hg'), name: g.name, items: [...g.items] })) }));
+      hkFor(m.id).forEach(x => D.hk.push({ ...x, id: uid('hk'), menu: c.id, groups: hkCopyGroups(x.groups) }));
       S.menu = c.id; S.hkMode = null; S.hkGrp = null; logAct(`Создано меню «${v}» (копия «${m.name}»)`, S.org, S.org);
     });
   },
@@ -1186,12 +1235,24 @@ const A = {
   'grp-add'() { $('#grps').insertAdjacentHTML('beforeend', grpRow({ name: '', rule: 'exact', n: 1, cats: [] }, grpN++)); },
   'grp-del'(el) { el.closest('.grp').remove(); },
   /* горячие клавиши */
-  'hk-open'(el) { S.hkGrp = S.hkGrp === el.dataset.id ? null : el.dataset.id; render(); },
+  'hk-open'(el) { S.hkGrp = el.dataset.id || null; render(); },
+  'hk-mode'(el) { S.hkMode = el.dataset.id; S.hkGrp = null; render(); },
+  'hk-edit'() { if (RO()) return; const { cur } = hkCtx(); if (!cur) return; S.hkd = { id: cur.id, groups: hkCopyGroups(cur.groups), undo: [] }; S.hkGrp = null; render(); },
+  'hk-undo'() { if (S.hkd && S.hkd.undo.length) { S.hkd.groups = JSON.parse(S.hkd.undo.pop()); if (S.hkGrp && !S.hkd.groups.some(g => g.id === S.hkGrp)) S.hkGrp = null; render(); } },
+  'hk-cancel'() {
+    if (!S.hkd.undo.length) { S.hkd = null; render(); return; }
+    openModal({ title: 'Отказаться от правок?', label: 'Отказаться', danger: true, body: '<p class="muted">Всё, что вы изменили в этом режиме с начала настройки, пропадёт. Данные останутся такими, какими были.</p>', save: () => { S.hkd = null; } });
+  },
+  'hk-commit'() {
+    const { m, cur } = hkCtx(), d = S.hkd; if (!d) return;
+    if (d.undo.length) { cur.groups = d.groups; logAct(`Режим «${cur.name}»: изменена раскладка кнопок, групп ${d.groups.length}, блюд ${d.groups.reduce((s, g) => s + g.items.length, 0)}`, mScope(m), S.org); toast('Раскладка сохранена'); }
+    S.hkd = null; save(); render();
+  },
   'hk-mode-add'() { const m = menuCtx().m; askName('Новый режим', '', v => { const x = { id: uid('hk'), menu: m.id, name: v, groups: [] }; D.hk.push(x); S.hkMode = x.id; S.hkGrp = null; logAct(`Создан режим кассы «${v}»`, mScope(m), S.org); }); },
   'hk-mode-ren'() { const { m, cur } = hkCtx(); askName('Название режима', cur.name, v => { cur.name = v; logAct(`Режим кассы переименован в «${v}»`, mScope(m), S.org); }); },
   'hk-mode-copy'() {
     const { m, cur } = hkCtx();
-    askName('Копия режима', cur.name + ' (копия)', v => { const x = { id: uid('hk'), menu: m.id, name: v, groups: cur.groups.map(g => ({ id: uid('hg'), name: g.name, items: [...g.items] })) }; D.hk.push(x); S.hkMode = x.id; S.hkGrp = null; logAct(`Создан режим кассы «${v}» (копия «${cur.name}»)`, mScope(m), S.org); });
+    askName('Копия режима', cur.name + ' (копия)', v => { const x = { id: uid('hk'), menu: m.id, name: v, groups: hkCopyGroups(cur.groups) }; D.hk.push(x); S.hkMode = x.id; S.hkGrp = null; logAct(`Создан режим кассы «${v}» (копия «${cur.name}»)`, mScope(m), S.org); });
   },
   'hk-mode-main'() { const { m, cur } = hkCtx(); D.hk = [cur, ...D.hk.filter(x => x !== cur)]; logAct(`Режим «${cur.name}» включается при входе`, mScope(m), S.org); save(); render(); },
   'hk-mode-del'() {
@@ -1199,13 +1260,10 @@ const A = {
     openModal({ title: 'Удалить режим «' + cur.name + '»?', label: 'Удалить', danger: true, body: '<p class="muted">Режим пропадёт на кассах этого меню. Блюда останутся.</p>',
       save: () => { D.hk = D.hk.filter(x => x !== cur); S.hkMode = null; S.hkGrp = null; logAct(`Удалён режим кассы «${cur.name}»`, mScope(m), S.org); } });
   },
-  'hk-grp-add'() { const { m, cur } = hkCtx(); openModal({ title: 'Новая группа в режиме «' + cur.name + '»', sheet: true, body: hkGroupForm({ name: '', items: [] }, m), save: fd => saveHkGroup(fd, null) }); },
-  'hk-grp-edit'(el) { const { m, cur } = hkCtx(), g = cur.groups.find(x => x.id === el.dataset.id); openModal({ title: g.name, sheet: true, body: hkGroupForm(g, m), save: fd => saveHkGroup(fd, g.id) }); },
-  'hk-dish-del'(el) { const { m, cur } = hkCtx(), g = cur.groups.find(x => x.id === el.dataset.id); g.items = g.items.filter(x => x !== el.dataset.dish); logAct(`Режим «${cur.name}»: из группы «${g.name}» убрано блюдо`, mScope(m), S.org); save(); render(); },
-  'hk-grp-del'(el) {
-    const { m, cur } = hkCtx(), g = cur.groups.find(x => x.id === el.dataset.id);
-    openModal({ title: 'Удалить группу «' + g.name + '»?', label: 'Удалить', danger: true, body: '<p class="muted">Плитка группы пропадёт из режима. Блюда останутся в меню.</p>', save: () => { cur.groups = cur.groups.filter(x => x.id !== g.id); S.hkGrp = null; logAct(`Режим «${cur.name}»: удалена группа «${g.name}»`, mScope(m), S.org); } });
-  },
+  'hk-grp-add'() { if (!S.hkd) return; const { m, cur } = hkCtx(); openModal({ title: 'Новая группа в режиме «' + cur.name + '»', sheet: true, body: hkGroupForm({ name: '', items: [], color: HK_COLORS[S.hkd.groups.length % HK_COLORS.length] }, m), save: fd => saveHkGroup(fd, null) }); },
+  'hk-grp-edit'(el) { if (!S.hkd) return; const { m } = hkCtx(), g = S.hkd.groups.find(x => x.id === el.dataset.id); openModal({ title: g.name, sheet: true, body: hkGroupForm(g, m), save: fd => saveHkGroup(fd, g.id) }); },
+  'hk-dish-del'(el) { if (!S.hkd) return; const g = S.hkd.groups.find(x => x.id === el.dataset.id); hkPush(); g.items = g.items.filter(x => x !== el.dataset.dish); render(); },
+  'hk-grp-del'(el) { if (!S.hkd) return; hkPush(); S.hkd.groups = S.hkd.groups.filter(x => x.id !== el.dataset.id); if (S.hkGrp === el.dataset.id) S.hkGrp = null; render(); },
   'photo-clear'() { $('#f-photo').value = ''; $('#f-prev').innerHTML = ico('photo'); $('#f-file').value = ''; },
 
   /* пользователи */

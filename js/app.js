@@ -56,6 +56,7 @@ function sidebar() {
     ${PAGES.map(([id, label, ic]) => `<button class="nav ${S.page === id ? 'on' : ''}" data-act="nav" data-id="${id}" title="${label}">${ico(ic)}<span class="lbl-t">${label}</span></button>`).join('')}
     <div class="grow"></div>
     <div class="side-foot">
+      <button class="nav small find" data-act="find" title="Навигация по сайту (Ctrl+K)">${ico('search')}<span class="lbl-t">Навигация по сайту</span></button>
       <button class="nav small" data-act="theme" title="Тема">${ico(light ? 'moon' : 'sun')}<span class="lbl-t">${light ? 'Тёмная тема' : 'Светлая тема'}</span></button>
       <button class="nav small" data-act="reset" title="Сбросить демо-данные">${ico('undo')}<span class="lbl-t">Сбросить демо-данные</span></button>
     </div>
@@ -691,6 +692,8 @@ function askName(title, value, done) {
 /* ---------- действия ---------- */
 const A = {
   nav(el) { S.page = el.dataset.id; S.orgOpen = false; render(); },
+  find() { openFind(); },
+  'find-go'(el) { findGo(FIND.shown[+el.dataset.i]); },
   'tree-toggle'() { S.treeOff = !S.treeOff; render(); },
   pick(el) { const id = el.dataset.id; S.node = id === S.org ? null : id; S.orgOpen = false; render(); },
   tab(el) { S[el.dataset.key] = el.dataset.id; render(); },
@@ -966,6 +969,46 @@ function saveProf(fd, p) {
   else { D.profiles.push({ id: uid('p'), org: S.org, name, rights }); logAct(`Создан профиль «${name}»`, S.org, S.org); }
 }
 
+/* ---------- Навигация по сайту: вводишь слово, получаешь переходы к разделам, местам, позициям, людям ---------- */
+let FIND = { list: [], shown: [], on: 0 };
+function findIndex() {
+  const o = S.org, out = [], add = (label, hint, ico_, words, go) => out.push({ label, hint, ico: ico_, key: (label + ' ' + hint + ' ' + (words || '')).toLowerCase(), go });
+  PAGES.forEach(([id, l, ic]) => add(l, 'Раздел', ic, '', () => { S.page = id; }));
+  CTABS.forEach(([id, l, ic]) => add(l, 'Структура предприятия', ic, '', () => { S.page = 'company'; S.ctab = id; }));
+  MTABS.forEach(([id, l]) => add(l, 'Структура предприятия › Меню', 'menu', '', () => { S.page = 'company'; S.ctab = 'menu'; S.mtab = id; }));
+  RTABS.forEach(([id, l, ic]) => add(l, 'Отчёты и безопасность', ic, '', () => { S.page = 'reports'; S.rtab = id; }));
+  CAT_VIEWS.forEach(([id, l]) => add(l, 'Справочник', 'list', id === 'resched' ? 'цена цены изменить документ' : '', () => { S.page = 'catalog'; S.cview = id; }));
+  add('Профили прав', 'Пользователи', 'users', 'роли доступ права', () => { S.page = 'users'; S.uTab = 'profiles'; });
+  add('Сменить тему', 'Действие', 'sun', 'светлая тёмная оформление', () => A.theme());
+  D.orgs.forEach(x => add(x.name, 'Организация', 'home', 'предприятие', () => { S.org = x.id; S.node = null; S.opened = {}; S.page = 'company'; }));
+  D.nodes.filter(n => n.org === o).forEach(n => add(n.name, TYPE_LABEL[n.type] + ' · ' + (chain(n.id).slice(1, -1).map(nameOf).join(' › ') || nameOf(o)), ICON_OF[n.type], n.type === 'kassa' ? 'касса кассы' : '', () => { S.page = S.page === 'reports' ? 'reports' : 'company'; S.node = n.id; }));
+  D.cat.filter(c => c.org === o).forEach(c => add(c.name, catTypeName(c.type) + ' · Справочник', 'list', (c.barcodes || []).join(' '), () => { S.page = 'catalog'; S.cview = 'items'; S.cq = c.name; S.ctype = ''; }));
+  D.combos.filter(c => chain(c.scope).includes(o)).forEach(c => add(c.name, 'Комплекс · ' + nameOf(c.scope), 'combo', 'бизнес-ланч', () => { S.page = 'company'; S.ctab = 'menu'; S.mtab = 'combo'; S.node = c.scope === o ? null : c.scope; }));
+  D.hk.filter(m => chain(m.scope).includes(o)).forEach(m => add(m.name, 'Режим горячих клавиш · ' + nameOf(m.scope), 'menu', 'кнопки', () => { S.page = 'company'; S.ctab = 'menu'; S.mtab = 'keys'; S.node = m.scope === o ? null : m.scope; S.hkMode = m.id; S.hkGrp = null; }));
+  D.users.filter(u => u.org === o).forEach(u => add(u.name, 'Пользователь', 'users', 'кассир сотрудник', () => { S.page = 'users'; S.uTab = 'users'; }));
+  D.templates.filter(t => t.org === o).forEach(t => add(t.name, 'Шаблон кассы', 'tpl', '', () => { S.page = 'templates'; }));
+  return out;
+}
+function findShow() {
+  const q = ($('#find-q') || {}).value || '', ts = q.toLowerCase().split(/\s+/).filter(Boolean);
+  const sc = e => { const l = e.label.toLowerCase(); return (l === ts.join(' ') ? 0 : l.startsWith(ts[0]) ? 1 : l.includes(ts[0]) ? 2 : 3); };
+  FIND.shown = (ts.length ? FIND.list.filter(e => ts.every(t => e.key.includes(t))).sort((a, b) => sc(a) - sc(b)) : FIND.list.filter(e => e.hint === 'Раздел')).slice(0, 12);
+  FIND.on = 0; findPaint();
+}
+function findPaint() {
+  const box = $('#find-res'); if (!box) return;
+  box.innerHTML = FIND.shown.length ? FIND.shown.map((e, i) => `<button class="fr ${i === FIND.on ? 'on' : ''}" type="button" data-act="find-go" data-i="${i}">${ico(e.ico)}<span class="ft"><b>${esc(e.label)}</b><em>${esc(e.hint)}</em></span></button>`).join('') : '<div class="empty">Ничего не найдено. Попробуйте другое слово.</div>';
+  const cur = box.querySelector('.fr.on'); if (cur) cur.scrollIntoView({ block: 'nearest' });
+}
+function openFind() {
+  S.orgOpen = false; FIND.list = findIndex();
+  $('#modal').innerHTML = `<div class="veil find"><div class="modal fbox" role="dialog" aria-modal="true" aria-label="Навигация по сайту">
+    <div class="fq">${ico('search')}<input class="input" id="find-q" type="search" placeholder="Что найти? Раздел, касса, блюдо, человек" aria-label="Навигация по сайту" autocomplete="off"><button class="ibtn" data-act="mclose" aria-label="Закрыть">${ico('close')}</button></div>
+    <div class="fres" id="find-res"></div></div></div>`;
+  mSave = null; findShow(); $('#find-q').focus();
+}
+function findGo(e) { closeModal(); e.go(); render(); }
+
 /* ---------- события ---------- */
 document.addEventListener('click', e => {
   if (e.target.classList.contains('veil')) { closeModal(); return; }
@@ -992,7 +1035,14 @@ document.addEventListener('change', e => {
   S[k] = e.target.type === 'checkbox' ? e.target.checked : e.target.value; render();
 });
 document.addEventListener('submit', e => { if (e.target.id === 'mform') { e.preventDefault(); submitModal(); } });
+document.addEventListener('input', e => { if (e.target.id === 'find-q') findShow(); });
 document.addEventListener('keydown', e => {
+  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); openFind(); return; }
+  if ($('#find-q')) {
+    const n = FIND.shown.length;
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); if (n) { FIND.on = (FIND.on + (e.key === 'ArrowDown' ? 1 : n - 1)) % n; findPaint(); } return; }
+    if (e.key === 'Enter') { e.preventDefault(); if (FIND.shown[FIND.on]) findGo(FIND.shown[FIND.on]); return; }
+  }
   if (e.key === 'Escape') { if ($('#modal').firstChild) closeModal(); else if (S.orgOpen) { S.orgOpen = false; render(); } }
   if (e.key === 'Enter' && $('#mform') && e.target.matches('#mform input:not([type=checkbox])')) { e.preventDefault(); submitModal(); }
 });

@@ -432,18 +432,19 @@ function pUsersPage() { const [acts, body] = pUsers(); return pane(head('Пол�
 
 /* ---------- Обзор ---------- */
 function pOverview() {
-  const sc = S.org, s = salesFor(sc, 'today'), ks = mineK(sc);
+  const sc = S.org, s = salesFor(sc, S.period), ks = mineK(sc), pn = periodName(S.period);
   const on = ks.filter(k => statusOf(k) === 'online').length, quiet = ks.filter(k => statusOf(k) !== 'online').length;
   const fnWarn = ks.map(k => ({ k, days: Math.ceil((Date.parse(k.eq.kkt.fnTill) - Date.now()) / 864e5) })).filter(x => x.days <= 30).sort((a, b) => a.days - b.days);
   const max = Math.max(1, ...s.rows.map(r => r.sum));
   const list = [...ks].sort((a, b) => a.last - b.last);
   const secT = secEvents(sc, 'today'), secP = secT.length ? 'today' : 'week', sec = secT.length ? secT : secEvents(sc, 'week'), secHi = sec.filter(e => e.hi && !D.secOk[e.id]).length;
   return pane(`${head('Обзор', '', S.org)}
+    ${periodBar()}
     ${sec.length ? `<div class="note ${secHi ? 'w' : ''}">${ico('shield')}<span style="flex:1"><b>Журнал безопасности:</b> ${secP === 'today' ? 'сегодня' : 'за 7 дней'} ${sec.length} ${plural(sec.length, 'событие', 'события', 'событий')}${secHi ? `, из них ${secHi} ${plural(secHi, 'требует', 'требуют', 'требуют')} внимания` : ''}.</span><button class="btn sm" data-act="sec-open" data-id="${secP}">Открыть</button></div>` : ''}
     ${fnWarn.length ? `<div class="note w">${ico('warn')}<span><b>Срок ФН заканчивается:</b> ${fnWarn.slice(0, 3).map(x => `${esc(x.k.name)} (${esc(nameOf(x.k.parent))}, ${esc(nameOf(nodeById(x.k.parent).parent))}) — ${dmy(x.k.eq.kkt.fnTill)}, ${x.days < 0 ? 'уже истёк' : 'осталось ' + x.days + ' дн'}`).join('; ')}${fnWarn.length > 3 ? ` и ещё ${fnWarn.length - 3}` : ''}.</span></div>` : ''}
     <div class="kpis">
-      <div class="kpi"><div class="l">Выручка сегодня</div><div class="v m">${rub(s.tot.sum)}</div><div class="d">по ${s.kassas} кассам</div></div>
-      <div class="kpi"><div class="l">Чеков</div><div class="v">${nm(s.tot.checks)}</div><div class="d">с начала дня</div></div>
+      <div class="kpi"><div class="l">${S.period === 'today' ? 'Выручка сегодня' : 'Выручка · ' + esc(pn.toLowerCase())}</div><div class="v m">${rub(s.tot.sum)}</div><div class="d">по ${s.kassas} кассам</div></div>
+      <div class="kpi"><div class="l">Чеков</div><div class="v">${nm(s.tot.checks)}</div><div class="d">${S.period === 'today' ? 'с начала дня' : 'за период'}</div></div>
       <div class="kpi"><div class="l">Средний чек</div><div class="v">${rub(s.avg)}</div><div class="d">наличные, карта, СБП</div></div>
       <div class="kpi"><div class="l">Кассы на связи</div><div class="v">${on} из ${ks.length}</div><div class="d">${quiet ? quiet + ' давно не выходили' : 'все на связи'}</div></div>
     </div>
@@ -860,7 +861,7 @@ function tplApplyForm() {
 
 /* ---------- Журнал безопасности ---------- */
 function secFiltered(sc) {
-  const all = secEvents(sc, S.period);
+  const all = secEvents(sc, S.period, selNow());
   return { all, rows: all.filter(e => (!S.secType || e.type === S.secType) && (!S.secWho || e.who === S.secWho) && (!S.secNew || !D.secOk[e.id])) };
 }
 const SEC_COLOR = { w: 'warn', b: 'bad', i: 'info' };
@@ -877,7 +878,8 @@ function pSecurity() {
   if (S.secWho && !cashiers.includes(S.secWho)) cashiers.unshift(S.secWho);
   const LIM = 200, cr = pick(rows, 'cancel', 'refund'), rm = pick(rows, 'remove'), ds = pick(rows, 'discount');
   return [`<button class="btn" data-act="sec-export">${ico('down')}Скачать CSV</button>`, `
-    <div class="filters"><div class="seg">${PERIODS.map(([id, l]) => `<button class="${S.period === id ? 'on' : ''}" data-act="period" data-id="${id}">${l}</button>`).join('')}</div>
+    ${periodBar()}${placeBar()}
+    <div class="filters">
       <select class="input sm" data-chg="secType" aria-label="Вид события"><option value="">Все события</option>${Object.entries(SEC_TYPES).map(([k, v]) => `<option value="${k}" ${S.secType === k ? 'selected' : ''}>${v[0]}</option>`).join('')}</select>
       <select class="input sm" data-chg="secWho" aria-label="Кассир"><option value="">Все кассиры</option>${cashiers.map(c => `<option ${S.secWho === c ? 'selected' : ''}>${esc(c)}</option>`).join('')}</select>
       <label class="chk"><input type="checkbox" data-chg="secNew" ${S.secNew ? 'checked' : ''}><span>Только непроверенные</span></label></div>
@@ -902,11 +904,26 @@ const plural = (n, one, few, many) => { const a = n % 10, b = n % 100; return a 
 
 /* ---------- Отчёты ---------- */
 const PERIODS = [['today', 'Сегодня'], ['yesterday', 'Вчера'], ['week', '7 дней'], ['month', '30 дней']];
+const dmyShort = s => s.split('-').reverse().join('.');
+const periodName = p => isRange(p) ? p.split('..').sort().map(dmyShort).join(' — ') : (PERIODS.find(x => x[0] === p) || PERIODS[0])[1];
+/* Один и тот же выбор периода на всех страницах: быстрые кнопки и свой период по календарю */
+function periodBar() {
+  const [f, t] = isRange(S.period) ? S.period.split('..') : [S.pFrom || '', S.pTo || ''];
+  return `<div class="pbar"><div class="seg">${PERIODS.map(([id, l]) => `<button class="${S.period === id ? 'on' : ''}" data-act="period" data-id="${id}">${l}</button>`).join('')}</div>
+    <div class="prange ${isRange(S.period) ? 'on' : ''}"><label for="p-from">С</label><input class="input sm" id="p-from" type="date" data-chg="pFrom" value="${esc(f)}"><label for="p-to">по</label><input class="input sm" id="p-to" type="date" data-chg="pTo" value="${esc(t)}"></div></div>`;
+}
+/* выбранные места в отчётах: берутся только из мест на один уровень ниже текущего */
+function selNow() { const sc = scope(); if (typeOf(sc) === 'kassa') return []; const ids = children(sc).map(c => c.id); return (S.sel || []).filter(id => ids.includes(id)); }
+function placeBar() {
+  const sc = scope(), kids = typeOf(sc) === 'kassa' ? [] : children(sc).filter(c => seeNode(c.id)), sel = selNow();
+  if (kids.length < 2) return '';
+  return `<div class="ptiles" role="group" aria-label="Где смотреть"><button class="ptile ${sel.length ? '' : 'on'}" data-act="psel" data-id="">Все</button>${kids.map(c => { const n = mineK(c.id).length; return `<label class="ptile ${sel.includes(c.id) ? 'on' : ''}"><input type="checkbox" data-act="psel" data-id="${c.id}" ${sel.includes(c.id) ? 'checked' : ''}>${ico(ICON_OF[c.type])}<span class="pt-n">${esc(c.name)}</span><span class="muted sm">${n} ${plural(n, 'касса', 'кассы', 'касс')}</span></label>`; }).join('')}</div>`;
+}
 function pReports() {
-  const sc = scope(), s = salesFor(sc, S.period), max = Math.max(1, ...s.rows.map(r => r.sum));
+  const sc = scope(), s = salesFor(sc, S.period, selNow()), max = Math.max(1, ...s.rows.map(r => r.sum));
   const pay = [['Карта', s.tot.card, '--m-card'], ['СБП', s.tot.qr, '--m-qr'], ['Наличные', s.tot.cash, '--m-cash']];
   return [`<button class="btn" data-act="export">${ico('down')}Скачать CSV</button>`, `
-    <div><div class="seg">${PERIODS.map(([id, l]) => `<button class="${S.period === id ? 'on' : ''}" data-act="period" data-id="${id}">${l}</button>`).join('')}</div></div>
+    ${periodBar()}${placeBar()}
     <div class="kpis">
       <div class="kpi"><div class="l">Выручка</div><div class="v m">${rub(s.tot.sum)}</div></div>
       <div class="kpi"><div class="l">Чеков</div><div class="v">${nm(s.tot.checks)}</div></div>
@@ -923,9 +940,10 @@ function pReports() {
 /* ---------- Журнал ---------- */
 function pJournal() {
   const sc = scope();
-  const rows = D.log.filter(e => e.org === S.org && (sc === S.org || related(e.scope, sc)));
+  const days = periodDays(S.period), rows = D.log.filter(e => e.org === S.org && (sc === S.org || related(e.scope, sc)) && days.includes(ymd(new Date(e.t))));
   return ['', `
-    <div class="card flush">${rows.length ? `<table><tr><th>Когда</th><th>Кто</th><th>Что</th><th>Где</th></tr>${rows.map(e => `<tr><td class="num muted" style="white-space:nowrap">${stamp(e.t)}</td><td>${esc(e.who)}</td><td>${esc(e.act)}</td><td class="muted">${esc(chain(e.scope).length ? chain(e.scope).slice(1).map(nameOf).join(' › ') || 'вся организация' : '—')}</td></tr>`).join('')}</table>` : '<div class="empty">Записей нет.</div>'}</div>`];
+    ${periodBar()}
+    <div class="card flush">${rows.length ? `<table><tr><th>Когда</th><th>Кто</th><th>Что</th><th>Где</th></tr>${rows.map(e => `<tr><td class="num muted" style="white-space:nowrap">${stamp(e.t)}</td><td>${esc(e.who)}</td><td>${esc(e.act)}</td><td class="muted">${esc(chain(e.scope).length ? chain(e.scope).slice(1).map(nameOf).join(' › ') || 'вся организация' : '—')}</td></tr>`).join('')}</table>` : '<div class="empty">За этот период записей нет.</div>'}</div>`];
 }
 
 /* ---------- окна ---------- */
@@ -962,7 +980,7 @@ const A = {
   find() { openFind(); },
   'find-go'(el) { findGo(FIND.shown[+el.dataset.i]); },
   'tree-toggle'() { S.treeOff = !S.treeOff; render(); },
-  pick(el) { const id = el.dataset.id; S.node = id === S.org ? null : id; S.orgOpen = false; render(); },
+  pick(el) { const id = el.dataset.id; S.sel = []; S.node = id === S.org ? null : id; S.orgOpen = false; render(); },
   tab(el) { S[el.dataset.key] = el.dataset.id; render(); },
   up() { const p = nodeById(S.node)?.parent; S.node = !p || p === S.org ? null : p; render(); },
   goto(el) { const t = el.dataset.tab; S.page = 'company'; S.ctab = t === 'templates' ? 'tpls' : t; if (t === 'menu') { S.mtab = 'day'; if (el.dataset.id) S.menu = el.dataset.id; } render(); },
@@ -986,7 +1004,8 @@ const A = {
   },
   theme() { const l = document.documentElement.dataset.theme === 'light'; if (l) delete document.documentElement.dataset.theme; else document.documentElement.dataset.theme = 'light'; try { localStorage.setItem('asoft-mgr-theme', l ? 'dark' : 'light'); } catch (_) {} render(); },
   reset() { openModal({ title: 'Сбросить демо-данные?', body: '<p class="muted">Все ваши правки в этой тестовой версии пропадут, вернётся исходный набор.</p>', label: 'Сбросить', danger: true, save: () => { resetData(); S.org = D.orgs[0].id; S.node = null; } }); },
-  period(el) { S.period = el.dataset.id; render(); },
+  period(el) { S.period = el.dataset.id; S.pFrom = S.pTo = ''; render(); },
+  psel(el) { const id = el.dataset.id; S.sel = !id ? [] : selNow().includes(id) ? selNow().filter(x => x !== id) : [...selNow(), id]; render(); },
   utab(el) { S.uTab = el.dataset.id; render(); },
 
   /* структура */
@@ -1285,14 +1304,14 @@ const A = {
   'sec-who'(el) { S.secWho = S.secWho === el.dataset.id ? '' : el.dataset.id; render(); },
   'sec-type'(el) { S.secType = S.secType === el.dataset.id ? '' : el.dataset.id; render(); },
   'sec-export'() {
-    const sc = scope(), { rows } = secFiltered(sc), p = PERIODS.find(x => x[0] === S.period)[1];
+    const sc = scope(), { rows } = secFiltered(sc), p = periodName(S.period);
     const lines = [['Когда', 'Касса', 'Где', 'Кассир', 'Событие', 'Подробно', 'Чек', 'Сумма', 'Внимание', 'Проверено'], ...rows.map(e => { const k = nodeById(e.kassa); return [new Date(e.t).toLocaleString('ru-RU'), k.name, nameOf(k.parent) + ', ' + nameOf(nodeById(k.parent).parent), e.who, SEC_TYPES[e.type][0], e.text, e.chk || '', e.sum ?? '', e.hi ? 'да' : '', D.secOk[e.id] ? 'да' : '']; })];
     downloadCsv(lines, `bezopasnost-${nameOf(sc)}-${p}.csv`);
     toast('Журнал скачан');
   },
 
   export() {
-    const sc = scope(), s = salesFor(sc, S.period), p = PERIODS.find(x => x[0] === S.period)[1];
+    const sc = scope(), s = salesFor(sc, S.period, selNow()), p = periodName(S.period);
     const lines = [[s.levelLabel === 'Дни' ? 'День' : 'Название', 'Чеков', 'Средний чек', 'Выручка'], ...s.rows.map(r => [r.name, r.checks, Math.round(r.avg), Math.round(r.sum)]), ['Итого', s.tot.checks, Math.round(s.avg), Math.round(s.tot.sum)]];
     downloadCsv(lines, `otchet-${nameOf(sc)}-${p}.csv`);
     toast('Отчёт скачан');
@@ -1403,7 +1422,9 @@ document.addEventListener('change', e => {
 });
 document.addEventListener('change', e => {
   const k = e.target.dataset.chg; if (!k) return;
-  S[k] = e.target.type === 'checkbox' ? e.target.checked : e.target.value; render();
+  S[k] = e.target.type === 'checkbox' ? e.target.checked : e.target.value;
+  if (k === 'pFrom' || k === 'pTo') { if (isRange(S.period)) { const [a, b] = S.period.split('..'); S.pFrom = S.pFrom || a; S.pTo = S.pTo || b; } if (S.pFrom && S.pTo) S.period = S.pFrom + '..' + S.pTo; }
+  render();
 });
 document.addEventListener('change', e => {
   const k = e.target.dataset.rsd; if (!k || !S.rsd) return;

@@ -268,6 +268,8 @@ function chain(id) { // от организации вниз до узла вк�
 const related = (a, b) => chain(a).includes(b) || chain(b).includes(a);
 /* кассы, которые видит текущая роль: отчёты и обзор считают только их */
 const mineK = id => kassasUnder(id).filter(k => okNode(k.id));
+/* кассы выбранных мест; если ничего не выбрано, все кассы места scope */
+function placeKassas(scope, sel) { if (!sel || !sel.length) return mineK(scope); const m = new Map(); sel.forEach(id => mineK(id).forEach(k => m.set(k.id, k))); return [...m.values()]; }
 function kassasUnder(id) {
   if (isOrg(id)) return D.nodes.filter(n => n.type === 'kassa' && n.org === id);
   const n = nodeById(id);
@@ -374,9 +376,9 @@ const it = menu.length ? menu[Math.floor(r() * menu.length)] : null;
   }
   return out;
 }
-function secEvents(scope, period) {
+function secEvents(scope, period, sel) {
   const days = periodDays(period);
-  return mineK(scope).flatMap(k => days.flatMap(d => secDay(k, d))).sort((a, b) => b.t - a.t);
+  return placeKassas(scope, sel).flatMap(k => days.flatMap(d => secDay(k, d))).sort((a, b) => b.t - a.t);
 }
 
 /* ---------- журнал ---------- */
@@ -390,7 +392,14 @@ function rng(str) {
   return () => { a |= 0; a = (a + 0x6D2B79F5) | 0; let t = Math.imul(a ^ (a >>> 15), 1 | a); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
 }
 const ymd = d => d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+const isRange = p => /^\d{4}-\d\d-\d\d\.\.\d{4}-\d\d-\d\d$/.test(p || '');
 function periodDays(p) {
+  if (isRange(p)) { /* свой период: от и до включительно, не больше 92 дней */
+    let [a, b] = p.split('..'); if (a > b) [a, b] = [b, a];
+    const out = [], d = new Date(a + 'T12:00:00'), end = new Date(b + 'T12:00:00');
+    while (d <= end && out.length < 92) { out.push(ymd(d)); d.setDate(d.getDate() + 1); }
+    return out;
+  }
   const n = { today: 1, yesterday: 1, week: 7, month: 30 }[p] || 1, shift = p === 'yesterday' ? 1 : 0, out = [];
   for (let i = 0; i < n; i++) { const d = new Date(); d.setHours(12, 0, 0, 0); d.setDate(d.getDate() - shift - i); out.push(ymd(d)); }
   return out.reverse();
@@ -403,8 +412,9 @@ function daySales(kassaId, date) {
   const card = Math.round(sum * (.42 + r() * .16)), qr = Math.round(sum * (.08 + r() * .1));
   return { checks, sum, card, qr, cash: sum - card - qr };
 }
-function salesFor(scope, period) {
-  const days = periodDays(period), ks = mineK(scope), n = nodeById(scope);
+function salesFor(scope, period, sel = []) {
+  if (sel.length === 1) { scope = sel[0]; sel = []; }
+  const multi = sel.length > 1, days = periodDays(period), ks = placeKassas(scope, sel), n = nodeById(scope);
   const tot = { checks: 0, sum: 0, cash: 0, card: 0, qr: 0 }, groups = new Map();
   const depth = chain(scope).length;
   const add = (a, b) => { for (const k of ['checks', 'sum', 'cash', 'card', 'qr']) a[k] += b[k]; };
@@ -412,7 +422,7 @@ function salesFor(scope, period) {
     for (const d of days) {
       const s = daySales(k.id, d);
       add(tot, s);
-      const key = n && n.type === 'kassa' ? d : chain(k.id)[depth];
+      const key = multi ? sel.find(id => chain(k.id).includes(id)) : n && n.type === 'kassa' ? d : chain(k.id)[depth];
       if (!groups.has(key)) groups.set(key, { key, checks: 0, sum: 0, cash: 0, card: 0, qr: 0 });
       add(groups.get(key), s);
     }
@@ -424,5 +434,5 @@ function salesFor(scope, period) {
     const qty = Math.round(tot.checks * (.03 + rng(c.id + scope)() * .16));
     return { name: c.name, qty, sum: qty * c.price };
   }).sort((a, b) => b.qty - a.qty).slice(0, 8);
-  return { tot, rows, top, levelLabel: n && n.type === 'kassa' ? 'Дни' : { org: 'Подразделения', unit: 'Столовые', hall: 'Кассы' }[typeOf(scope)], avg: tot.checks ? Math.round(tot.sum / tot.checks) : 0, kassas: ks.length };
+  return { tot, rows, top, levelLabel: multi ? 'Выбранные места' : n && n.type === 'kassa' ? 'Дни' : { org: 'Подразделения', unit: 'Столовые', hall: 'Кассы' }[typeOf(scope)], avg: tot.checks ? Math.round(tot.sum / tot.checks) : 0, kassas: ks.length };
 }

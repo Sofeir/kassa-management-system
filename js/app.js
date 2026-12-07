@@ -54,7 +54,7 @@ function sidebar() {
     <div class="orgsw">
       <button class="orgbtn ${S.orgOpen ? 'open' : ''}" data-act="orgmenu" aria-haspopup="dialog" aria-expanded="${S.orgOpen}" title="Организация: ${esc(myOrg().name)}">${ico('home')}<span class="t"><b>${esc(myOrg().name)}</b></span>${ico('chev')}</button>
     </div>
-    ${PAGES.map(([id, label, ic]) => `<button class="nav ${S.page === id ? 'on' : ''}" data-act="nav" data-id="${id}" title="${label}">${ico(ic)}<span class="lbl-t">${label}</span></button>`).join('')}
+    ${PAGES.map(([id, label, ic]) => `<button class="nav ${S.page === id ? 'on' : ''}" data-act="nav" data-id="${id}" title="${label}">${ico(ic)}<span class="lbl-t">${label}</span></button>` + (id === 'catalog' && S.page === 'catalog' ? `<div class="subnav">${CAT_VIEWS.map(([v, l, i2]) => `<button class="nav ${catView() === v ? 'on' : ''}" data-act="tab" data-key="cview" data-id="${v}">${ico(i2)}<span class="lbl-t">${l}</span></button>`).join('')}</div>` : '')).join('')}
     <div class="grow"></div>
     <div class="side-foot">
       <button class="nav small find" data-act="find" title="Навигация по сайту (Ctrl+K)">${ico('search')}<span class="lbl-t">Навигация по сайту</span></button>
@@ -238,7 +238,7 @@ function cItems() {
   }).join('');
   const pager = `<div class="pager"><span class="muted">${rows.length ? `Показано ${from + 1}–${from + shown.length} из ${rows.length}` : ''}</span>${pages > 1 ? `<span class="grow"></span><button class="btn sm" data-act="cpage" data-id="-1" ${S.cpage ? '' : 'disabled'}>${ico('chev', 'back')}Назад</button><span class="muted">${S.cpage + 1} из ${pages}</span><button class="btn sm" data-act="cpage" data-id="1" ${S.cpage < pages - 1 ? '' : 'disabled'}>Дальше${ico('chev', 'fwd')}</button>` : ''}</div>`;
   const main = `<div class="cmain">
-    <div class="tabbar cbar">${seg}<div class="acts"><label class="chk"><input type="checkbox" data-chg="carch" ${arch ? 'checked' : ''}><span>Показать архивные</span></label><input class="input" style="width:230px" type="search" placeholder="Название или штрихкод" aria-label="Поиск по каталогу" data-chg="cq" value="${esc(S.cq || '')}"></div></div>
+    <div class="cbar">${seg}<div class="acts"><label class="chk"><input type="checkbox" data-chg="carch" ${arch ? 'checked' : ''}><span>Показать архивные</span></label><input class="input" style="width:230px" type="search" placeholder="Название или штрихкод" aria-label="Поиск по каталогу" data-chg="cq" value="${esc(S.cq || '')}"></div></div>
     <div class="card flush">${rows.length ? `<table class="cat"><tr><th></th><th>Название</th><th>Тип</th><th class="r">Цена</th><th class="acts"></th></tr>${body}</table>` : `<div class="empty">${all.length ? 'Ничего не найдено.' : 'Каталог пуст. Добавьте первую позицию.'}</div>`}</div>${pager}</div>`;
   return [`<button class="btn p" data-act="cat-add">${ico('plus')}Добавить позицию</button>`, `<div class="split gs">${tree}${main}</div>`];
 }
@@ -249,9 +249,9 @@ const bcChips = list => list.length ? list.map(b => `<span class="bcchip"><span 
 function usedBlock(c) {
   const sc = [...new Set(D.items.filter(i => i.cat === c.id).map(i => i.scope))];
   const hk = D.hk.filter(m => m.groups.some(g => g.items.includes(c.id))), cb = D.combos.filter(x => x.groups.some(g => g.cats.includes(c.id)));
-  const row = (t, extra = '') => `<div class="urow"><span>${t}</span>${extra}</div>`;
-  const out = sc.map(s => row(`${ico('menu')}<b>Меню</b> «${esc(nameOf(s))}»${isOrg(s) ? '' : `<span class="muted"> · ${esc(chain(s).slice(0, -1).map(nameOf).join(' › '))}</span>`}`, `<button type="button" class="btn sm" data-act="cat-goto" data-id="${s}">Открыть меню</button>`))
-    .concat(hk.map(m => row(`${ico('key')}<b>Горячие клавиши</b>, режим «${esc(m.name)}»<span class="muted"> · ${esc(nameOf(m.scope))}</span>`)), cb.map(x => row(`${ico('combo')}<b>Комплекс</b> «${esc(x.name)}»<span class="muted"> · ${esc(nameOf(x.scope))}</span>`)));
+  const row = (ic, t, extra = '') => `<div class="urow">${ico(ic)}<span class="ut">${t}</span>${extra}</div>`;
+  const out = sc.map(s => row('menu', `<b>Меню</b> «${esc(nameOf(s))}»${isOrg(s) ? '' : `<span class="muted"> · ${esc(chain(s).slice(0, -1).map(nameOf).join(' › '))}</span>`}`, `<button type="button" class="btn sm" data-act="cat-goto" data-id="${s}">Открыть меню</button>`))
+    .concat(hk.map(m => row('key', `<b>Горячие клавиши</b>, режим «${esc(m.name)}»<span class="muted"> · ${esc(nameOf(m.scope))}</span>`)), cb.map(x => row('combo', `<b>Комплекс</b> «${esc(x.name)}»<span class="muted"> · ${esc(nameOf(x.scope))}</span>`)));
   return out.length ? out.join('') : '<div class="muted">Нигде не используется. Позицию можно ' + (c.hist ? 'убрать в архив.' : 'удалить.') + '</div>';
 }
 function catForm(c, isNew) {
@@ -323,6 +323,12 @@ function cDict(k) {
     <div class="card flush">${rows ? `<table class="dict"><tr><th>Название</th><th>Где</th><th class="acts"></th></tr>${rows}</table>` : '<div class="empty">Список пуст.</div>'}</div>`];
 }
 function dictSet(k, old, v) {
+  if (k === 'vats') {
+    const m = v.match(/^(\d{1,2}(?:[.,]\d+)?)\s*%?$/);
+    if (/^без\s*ндс$/i.test(v)) v = 'Без НДС';
+    else if (m) v = m[1].replace('.', ',') + '%';
+    else { toast('Ставка — число, например 20 или 7,5. Или «Без НДС»'); return false; }
+  }
   if (D[k].some(x => x.toLowerCase() === v.toLowerCase() && x !== old)) { toast('Такая запись уже есть'); return false; }
   if (old === null) { D[k].push(v); logAct(`${DICT[k].addT}: «${v}»`, S.org, S.org); return; }
   D[k][D[k].indexOf(old)] = v;

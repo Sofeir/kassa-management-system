@@ -60,7 +60,7 @@ function render() {
   const page = PAGES.find(p => p[0] === S.page) || PAGES[0];
   const ft = $('.ctree'), fs = ft ? ft.scrollTop : 0, keep = RS_KEEP ? [($('.content') || {}).scrollTop, ($('.rslist') || {}).scrollTop] : null; RS_KEEP = false;
   const hg = $('.hkw-grid'), ht = $('.hkw-tree'), hgs = hg ? hg.scrollTop : 0, hgp = hg ? hg.dataset.p : '', hts = ht ? ht.scrollTop : 0;
-  $('#app').innerHTML = `<div class="app${RO() ? ' ro' : ''}"${hkOn() ? ' inert' : ''}>${sidebar()}<div class="main"><div class="top"><strong class="ttl">${page[1]}</strong><span class="grow"></span><span class="chip">${ico('info', 'x')} Тестовая версия · данные демонстрационные</span>${RO() ? `<span class="chip ro">${ico('eye', 'x')} Только просмотр</span>` : ''}${profile()}</div><div class="content">${pageHtml()}</div></div></div>${flyout()}${hkWin()}`;
+  $('#app').innerHTML = `<div class="app${RO() ? ' ro' : ''}"${hkOn() ? ' inert' : ''}>${sidebar()}<div class="main"><div class="top"><strong class="ttl">${page[1]}</strong><span class="grow"></span><span class="chip">${ico('info', 'x')} Тестовая версия · данные демонстрационные</span>${RO() ? `<span class="chip ro">${ico('eye', 'x')} Только просмотр</span>` : ''}${profile()}</div><div class="content">${withHelp(pageHtml())}</div></div></div>${flyout()}${hkWin()}`;
   const f2 = $('.ctree'); if (f2) f2.scrollTop = fs;
   const g2 = $('.hkw-grid'), t2 = $('.hkw-tree'); if (g2 && g2.dataset.p === hgp) g2.scrollTop = hgs; if (t2) t2.scrollTop = hts;
   if (keep) { if ($('.content') && keep[0]) $('.content').scrollTop = keep[0]; if ($('.rslist') && keep[1]) $('.rslist').scrollTop = keep[1]; }
@@ -71,7 +71,7 @@ function render() {
 const NOTIFS = [['offline', 'Нет связи с кассой'], ['sec', 'Подозрительные операции на кассах'], ['resched', 'Переоценка вступила в силу'], ['edit', 'Изменения в меню и справочниках']];
 function profile() {
   const s = staffNow(), r = roleNow();
-  return `<div class="prof"><button class="pbtn ${S.profOpen ? 'open' : ''}" data-act="me" aria-haspopup="menu" aria-expanded="${!!S.profOpen}" title="Профиль"><span class="av">${esc((s.name.trim()[0] || '?').toUpperCase())}</span><span class="pn">${esc(s.name)}</span>${ico('chev')}</button>${S.profOpen ? `<div class="profmenu" role="menu">
+  return `<div class="me"><button class="pbtn${S.profOpen ? 'open' : ''}" data-act="me" aria-haspopup="menu" aria-expanded="${!!S.profOpen}" title="Профиль"><span class="av">${esc((s.name.trim()[0] || '?').toUpperCase())}</span><span class="pn">${esc(s.name)}</span>${ico('chev')}</button>${S.profOpen ? `<div class="profmenu" role="menu">
     <div class="pm-h"><span class="av big">${esc((s.name.trim()[0] || '?').toUpperCase())}</span><div><b>${esc(s.name)}</b><span class="muted sm">${esc(r.name)}</span></div></div>
     <div class="pm-as"><label for="as-sel">Работать как <span class="muted sm">(для показа)</span></label><select class="input" id="as-sel" data-chg="as">${D.staff.map(x => `<option value="${x.id}" ${x.id === s.id ? 'selected' : ''}>${esc(x.name)}</option>`).join('')}</select></div>
     <button class="pm-i" role="menuitem" data-act="me-edit">${ico('user')}Профиль и уведомления</button>
@@ -81,7 +81,7 @@ function profile() {
 const outScreen = () => `<div class="outscr"><img src="img/asoft-emblem.png" alt=""><h1>Вы вышли</h1><p class="muted">Это демонстрационная версия: пароля нет. Нажмите кнопку, чтобы вернуться.</p><button class="btn p" data-act="signin">Войти снова</button></div>`;
 const HINTS = [
   ['Дерево слева', 'Выберите место: организацию, подразделение, столовую или кассу. Вкладки справа покажут только его данные.'],
-  ['Меню', 'Слева разделы меню, справа позиции. Переключатель «В продаже» снимает позицию с кассы, не удаляя её. Кнопка «Позиция» открывает справочник с группами: отметьте нужное и добавьте всё сразу.'],
+  ['Меню', 'Слева разделы меню, справа позиции. Галочка «В продаже» снимает позицию с кассы, не удаляя её. Кнопка «Добавить позицию» открывает справочник с группами: отметьте нужное и добавьте всё сразу.'],
   ['Горячие клавиши', 'Откроется окно размером с экран кассы. Слева группы, посередине плитки. Меняйте и нажмите «Сохранить». «Выйти» вернёт всё как было.'],
   ['Поиск по сайту', 'Нажмите Ctrl+K или кнопку «Навигация по сайту» внизу слева: найдёт раздел, кассу, блюдо, человека.'],
   ['Права', 'Если у вас «Только просмотр», кнопки изменений скрыты. Демонстрация ролей: «Работать как» в меню профиля.']];
@@ -122,8 +122,7 @@ function tree() {
       ${ico(ICON_OF[n.type])}<span class="nm">${esc(n.name)}</span>${right}</div>` + (open ? rows(n.id, d + 1) : '');
   }).join('');
   return `<nav class="ctree" aria-label="Дерево касс">
-    <div class="ct-h"><button class="ibtn" data-act="tree-toggle" title="Свернуть дерево" aria-label="Свернуть дерево">${ico('chev', 'back')}</button></div>
-    <div class="tn root ${sel === S.org ? 'on' : ''} ${okNode(S.org) ? '' : 'dim'}" ${okNode(S.org) ? `data-act="pick" data-id="${S.org}"` : ''}>${ico('home')}<span class="nm">${esc(myOrg().name)}</span><span class="cnt">${kassasUnder(S.org).filter(k => okNode(k.id)).length}</span></div>
+    <div class="tn root ${sel === S.org ? 'on' : ''} ${okNode(S.org) ? '' : 'dim'}" ${okNode(S.org) ? `data-act="pick" data-id="${S.org}"` : ''}>${ico('home')}<span class="nm">${esc(myOrg().name)}</span><span class="cnt">${kassasUnder(S.org).filter(k => okNode(k.id)).length}</span><button class="ibtn tt" data-act="tree-toggle" data-tip="Свернуть дерево" aria-label="Свернуть дерево">${ico('chev', 'back')}</button></div>
     ${rows(S.org, 1)}</nav>`;
 }
 
@@ -138,6 +137,13 @@ function pageHtml() {
 }
 
 const pane = inner => `<div class="pane">${inner}</div>`;
+/* Пояснения страницы не лежат баннерами: их забираем из разметки и прячем за значок «?» рядом с заголовком */
+let HELP = [];
+function withHelp(h) {
+  HELP = [];
+  h = h.replace(/<div class="note">\s*<svg class="i [^"]*"><use href="#i-info"\/><\/svg><span>([\s\S]*?)<\/span><\/div>/g, (_, t) => { HELP.push(t); return ''; });
+  return h.replace('<!--qh-->', HELP.length ? `<button class="qh" data-act="help" data-tip="Справка" aria-label="Справка по странице">${ico('help')}</button>` : '');
+}
 /* страницы, привязанные к месту: слева дерево, справа содержимое */
 const withTree = inner => S.treeOff
   ? `<div class="split off"><button class="rail" data-act="tree-toggle" title="Показать дерево" aria-label="Показать дерево">${ico('tree')}</button><div class="cmain">${inner}</div></div>`
@@ -148,7 +154,7 @@ function head(title, actions = '', sc = scope(), eyebrow = '') {
   const ids = chain(sc);
   const crumbs = ids.map((id, i) => i === ids.length - 1 ? `<b>${esc(nameOf(id))}</b>` : `<button class="cr" data-act="pick" data-id="${id}">${esc(nameOf(id))}</button>`).join('<span class="sep">›</span>');
   const back = sc !== S.org ? `<button class="scopebtn" data-act="up">${ico('chev', 'back')}Назад</button>` : '';
-  return `<div class="ph"><div><h1>${esc(title)}</h1><div class="crumb">${back}${crumbs}</div></div><div class="acts">${actions}</div></div>`;
+  return `<div class="ph"><div><div class="ttlrow"><h1>${esc(title)}</h1><!--qh--></div><div class="crumb">${back}${crumbs}</div></div><div class="acts">${actions}</div></div>`;
 }
 const tabbar = (tabs, cur, key, acts = '') => `<div class="tabbar"><div class="tabs" role="tablist">${tabs.map(([id, l, ic]) => `<button class="tab ${cur === id ? 'on' : ''}" role="tab" aria-selected="${cur === id}" data-act="tab" data-key="${key}" data-id="${id}">${ico(ic)}<span>${l}</span></button>`).join('')}</div><div class="acts">${acts}</div></div>`;
 
@@ -435,7 +441,7 @@ function savePack(fd, p) {
 function cGroups() {
   const counts = gCounts(D.cat.filter(c => c.org === S.org)), list = gWalk();
   const rows = list.map(([g, d]) => `<tr><td style="padding-left:${20 + d * 24}px"><b>${esc(g.name)}</b></td><td class="muted">позиций: ${counts[g.id] || 0}</td>
-    <td class="acts"><button class="ibtn" data-act="cg-add" data-id="${g.id}" title="Добавить вложенную категорию">${ico('plus')}</button><button class="ibtn" data-act="cg-edit" data-id="${g.id}" title="Изменить">${ico('pencil')}</button><button class="ibtn bad" data-act="cg-del" data-id="${g.id}" title="Удалить">${ico('trash')}</button></td></tr>`).join('');
+    <td class="acts"><button class="ibtn" data-act="cg-add" data-id="${g.id}" data-tip="Добавить вложенную категорию" aria-label="Добавить вложенную категорию">${ico('plus')}</button><button class="ibtn" data-act="cg-edit" data-id="${g.id}" title="Изменить">${ico('pencil')}</button><button class="ibtn bad" data-act="cg-del" data-id="${g.id}" title="Удалить">${ico('trash')}</button></td></tr>`).join('');
   return [`<button class="btn p" data-act="cg-add" data-id="">${ico('plus')}Добавить категорию</button>`, `<div class="note">${ico('info')}<span>Дерево категорий каталога: овощи, фрукты, первые блюда. Нужно, чтобы находить позиции, когда их тысячи. Категорию с позициями или вложенными категориями удалить нельзя.</span></div>
     <div class="card flush">${rows ? `<table class="dict"><tr><th>Категория</th><th>Где</th><th class="acts"></th></tr>${rows}</table>` : '<div class="empty">Категорий пока нет.</div>'}</div>`];
 }
@@ -592,10 +598,9 @@ function menuBar({ sc, ms, m }) {
   const seg = ms.length ? `<div class="seg">${ms.map(x => `<button class="${x === m ? 'on' : ''}" data-act="tab" data-key="menu" data-id="${x.id}">${esc(x.name)}${menuKassas(x).length ? '' : ' <span class="muted sm">· нигде</span>'}</button>`).join('')}</div>` : '<span class="muted">Меню ещё нет</span>';
   let info = '';
   if (m) {
-    const w = menuWhere(m), n = menuKassas(m).length;
-    info = `<div class="mb-in"><div class="mb-t"><b>${esc(m.name)}</b><span class="muted">действует на ${kassaWord(n)}</span></div>
-      <div class="mb-w">${w.length ? w.map(x => `<span class="tag n">${esc(x)}</span>`).join('') : '<span class="muted">Пока нигде не применено. Нажмите «Где применено» и отметьте места.</span>'}</div>
-      <div class="mb-a"><button class="btn" data-act="menu-where">${ico('tree')}Где применено</button><button class="btn" data-act="menu-ren">${ico('pencil')}Переименовать</button><button class="btn" data-act="menu-copy">Копия</button><button class="btn bad" data-act="menu-del" title="Удалить меню" aria-label="Удалить меню">${ico('trash')}</button></div></div>`;
+    const n = menuKassas(m).length;
+    info = `<div class="mb-in"><b class="mb-nm">${esc(m.name)}</b><button class="btn lnk" data-act="menu-where" data-tip="Где применено: открыть список мест">${ico('tree')}${n ? `Действует на ${kassaWord(n)}` : 'Нигде не применено'}</button>
+      <div class="mb-a"><button class="ibtn" data-act="menu-ren" data-tip="Переименовать" aria-label="Переименовать меню">${ico('pencil')}</button><button class="ibtn" data-act="menu-copy" data-tip="Копия меню" aria-label="Копия меню">${ico('copy')}</button><button class="ibtn bad" data-act="menu-del" data-tip="Удалить меню" aria-label="Удалить меню">${ico('trash')}</button></div></div>`;
   }
   const kinfo = onK ? `<div class="mb-k"><span>Касса «${esc(nameOf(sc))}»: ${own ? `работает по меню «${esc(own.name)}»${own === m ? '' : ', вы смотрите другое'}` : 'меню не назначено'}.</span><button class="btn sm" data-act="menu-set" data-id="${sc}">${own ? 'Сменить меню кассы' : 'Назначить меню'}</button></div>` : '';
   return `<div class="card mbar"><div class="mb-top">${seg}<button class="btn" data-act="menu-new">${ico('plus')}Новое меню</button></div>${info}${kinfo}</div>`;
@@ -616,7 +621,7 @@ function mDay(m) {
     if (it.section !== sect) { sect = it.section; const n = rows.filter(x => x.item.section === sect).length; h = `<tr class="sect"><td colspan="4"><span>${esc(sect)}</span><em>${n}</em><button class="ibtn sadd" data-act="item-add" data-s="${esc(sect)}" title="Добавить в «${esc(sect)}»" aria-label="Добавить в «${esc(sect)}»">${ico('plus')}</button></td></tr>`; }
     const c = catById(it.cat) || { unit: '' }, mult = it.coef !== 1 ? ` <span class="muted sm">× ${it.coef.toLocaleString('ru-RU')} ${esc(c.unit)}</span>` : '';
     return h + `<tr class="${it.off ? 'off' : ''}"><td>${esc(itemName(it))}${mult}${it.price != null ? ' <span class="tag w">своя цена</span>' : ''}${it.off ? ' <span class="tag n">не продаётся</span>' : ''}</td><td class="r num"><b>${rub(r.price)}</b></td>
-      <td class="tg"><button class="sw ${it.off ? '' : 'on'}" role="switch" aria-checked="${!it.off}" aria-label="В продаже: ${esc(itemName(it))}" data-act="item-toggle" data-id="${it.id}"><i></i></button></td>
+      <td class="tg"><button class="ck ${it.off ? '' : 'on'}" role="checkbox" aria-checked="${!it.off}" aria-label="В продаже: ${esc(itemName(it))}" data-tip="${it.off ? 'Вернуть в продажу' : 'Снять с продажи'}" data-act="item-toggle" data-id="${it.id}"><i>${ico('check')}</i></button></td>
       <td class="acts"><button class="ibtn" data-act="item-edit" data-id="${it.id}" title="Изменить">${ico('pencil')}</button><button class="ibtn bad" data-act="item-del" data-id="${it.id}" title="Убрать из меню">${ico('trash')}</button></td></tr>`;
   }).join('');
   const side = `<nav class="mtree" aria-label="Разделы меню"><button class="mt ${S.msec ? '' : 'on'}" data-act="msec" data-s="">${ico('menu')}<span>Всё меню</span><em>${all.length}</em></button>${secs.map(x => `<button class="mt ${S.msec === x ? 'on' : ''}" data-act="msec" data-s="${esc(x)}">${ico('folder')}<span>${esc(x)}</span><em>${all.filter(r => r.item.section === x).length}</em></button>`).join('')}${off ? `<div class="mt-n muted sm">Не продаётся: ${off}</div>` : ''}</nav>`;
@@ -752,7 +757,8 @@ function hkWin() {
     const r = inMenu.get(id), c = catById(id);
     return `<div class="hkt dish ${r ? '' : 'off'} ${ed ? 'edit' : ''}" ${ed ? `draggable="true" data-hkdrag="d" data-id="${id}"` : ''}><span class="nm">${esc(r ? itemName(r.item) : c ? c.name : '—')}</span><span class="bot">${r ? `<span class="pr num">${rub(r.price)}</span>` : '<span class="cn">не продаётся</span>'}${ed ? `<span class="hkt-b"><button class="ibtn bad" data-act="hk-dish-del" data-id="${node.id}" data-dish="${id}" title="Убрать из группы" aria-label="Убрать из группы">${ico('trash')}</button></span>` : ''}</span></div>`;
   }).join('');
-  if (ed) tiles += node ? `<button class="hkt add" data-act="hk-pick">${ico('plus')}<b>Добавить товары</b></button>` : `<button class="hkt add" data-act="hk-grp-add">${ico('plus')}<b>Группа</b></button>`;
+  /* как на кассе: в конце сетки плитки «Добавить группу» и «Добавить товар» (товар — только внутри группы) */
+  if (ed) tiles += (path.length < HK_DEPTH ? `<button class="hkt add" data-act="hk-grp-add">${ico('plus')}<b>Добавить группу</b></button>` : '') + (node ? `<button class="hkt add" data-act="hk-pick">${ico('plus')}<b>Добавить товар</b></button>` : '');
   if (!tiles) tiles = `<div class="hkempty">${ico('folder')}<b>${node ? 'В группе пока пусто' : cur ? 'Кнопок пока нет' : 'Режимов пока нет'}</b><span>${ro ? 'Правки вам не разрешены.' : !cur ? 'Откройте список режимов вверху и добавьте первый.' : 'Добавьте группу или соберите группы из разделов меню.'}</span></div>`;
   /* всплывающие меню: в координатах окна, окно может быть уменьшено */
   let pop = '';
@@ -771,7 +777,7 @@ function hkWin() {
       ${ed ? `<button class="btn" data-act="hk-undo" ${dirty ? '' : 'disabled'}>${ico('undo')}Отменить</button>` : ''}<button class="btn" data-act="hk-exit">${ico('close')}Выйти</button>${ed ? `<button class="btn p" data-act="hk-commit" ${dirty ? '' : 'disabled'}>${ico('check')}Сохранить</button>` : ''}</div>
     <div class="hkw-body"><aside class="hkw-tree" aria-label="Структура кнопок">${tree}</aside>
       <section class="hkw-main"><div class="hkw-bar"><button class="hkchip" data-act="hk-modes" data-pop aria-haspopup="menu">${ico('key')}<span>${cur ? esc(cur.name) : 'Нет режимов'}</span>${ico('chev')}</button><span class="grow"></span>
-        ${ed ? `<button class="btn" data-act="hk-fromcat" ${below ? '' : 'disabled'}>Собрать из групп</button><button class="btn" data-act="hk-grp-add" ${below ? '' : 'disabled title="Глубже трёх уровней нельзя"'}>${ico('plus')}${node ? 'Подгруппа' : 'Группа'}</button><button class="btn p" data-act="hk-pick" ${node ? '' : 'disabled title="Сначала откройте группу"'}>${ico('plus')}Добавить товары</button>` : ''}</div>
+        ${ed ? `<button class="btn" data-act="hk-fromcat" ${below ? '' : 'disabled'}>Собрать из групп</button>` : ''}</div>
         <div class="hkcr">${crumbs.join('')}</div>
         <div class="hkw-grid" data-p="${path.join()}">${tiles}</div>
         <div class="hkw-foot">${ed ? 'Перетаскивайте плитки, чтобы поменять порядок. «⋯» на группе: переименовать, переместить, удалить. Всё можно отменить кнопкой «Отменить».' : 'Здесь можно только смотреть.'}</div></section></div>
@@ -1073,14 +1079,14 @@ function pJournal() {
 
 /* ---------- окна ---------- */
 let mSave = null;
-function openModal({ title, body, save, label = 'Сохранить', sheet = false, danger = false, always = false }) {
+function openModal({ title, body, save, label = 'Сохранить', sheet = false, danger = false, always = false, cancel = 'Отмена' }) {
   if (RO() && !always) save = null; /* только просмотр: окно без кнопки «Сохранить» */
   mSave = save;
   /* sheet = форма с длинным содержимым: то же окно по центру, только шире */
   $('#modal').innerHTML = `<div class="veil"><div class="modal ${sheet ? 'wide' : ''}" role="dialog" aria-modal="true" aria-label="${esc(title)}">
     <div class="mh"><h2>${esc(title)}</h2><button class="ibtn" data-act="mclose" aria-label="Закрыть">${ico('close')}</button></div>
     <form class="mb" id="mform" autocomplete="off" novalidate>${body}</form>
-    <div class="mf"><button class="btn" data-act="mclose" type="button">Отмена</button>${save ? `<button class="btn ${danger ? 'bad' : 'p'}" data-act="msave" type="button">${label}</button>` : ''}</div></div></div>`;
+    <div class="mf"><button class="btn" data-act="mclose" type="button">${cancel}</button>${save ? `<button class="btn ${danger ? 'bad' : 'p'}" data-act="msave" type="button">${label}</button>` : ''}</div></div></div>`;
   const f = $('#mform input:not([type=checkbox]),#mform select'); if (f) f.focus();
   grow();
 }
@@ -1105,6 +1111,7 @@ const A = {
   find() { openFind(); },
   'find-go'(el) { findGo(FIND.shown[+el.dataset.i]); },
   'tree-toggle'() { S.treeOff = !S.treeOff; render(); },
+  help() { openModal({ title: `Справка: ${$('.ph h1')?.textContent || ''}`, body: HELP.map(t => `<p class="hp">${t}</p>`).join(''), always: true, cancel: 'Закрыть' }); },
   pick(el) { const id = el.dataset.id; S.sel = []; S.node = id === S.org ? null : id; S.orgOpen = false; render(); },
   tab(el) { S[el.dataset.key] = el.dataset.id; render(); },
   up() { const p = nodeById(S.node)?.parent; S.node = !p || p === S.org ? null : p; render(); },
@@ -1608,7 +1615,7 @@ function findGo(e) { closeModal(); e.go(); render(); }
 document.addEventListener('click', e => {
   if (e.target.classList.contains('veil')) { closeModal(); return; }
   if (S.hkPop && !e.target.closest('.hkpop,[data-pop]')) { S.hkPop = null; if (!e.target.closest('[data-act]')) render(); }
-  if (S.profOpen && !e.target.closest('.prof')) { S.profOpen = false; render(); }
+  if (S.profOpen && !e.target.closest('.me')) { S.profOpen = false; render(); }
   if (S.orgOpen && !e.target.closest('.flyout') && !e.target.closest('[data-act="orgmenu"]')) { S.orgOpen = false; render(); }
   const el = e.target.closest('[data-act]');
   if (!el || !A[el.dataset.act]) return;

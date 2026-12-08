@@ -302,6 +302,8 @@ function menuRows(menuId) {
   return D.items.filter(i => i.menu === menuId).map(item => ({ item, price: itemPrice(item) }))
     .sort((a, b) => SECTIONS.indexOf(a.item.section) - SECTIONS.indexOf(b.item.section) || itemName(a.item).localeCompare(itemName(b.item), 'ru'));
 }
+/* позиции «в продаже»: выключенные (off) остаются в меню, но на кассу и горячие клавиши не идут */
+const activeRows = menuId => menuRows(menuId).filter(r => !r.item.off);
 /* комплексы и режимы горячих клавиш принадлежат своему меню; первый режим в списке включается при входе кассира */
 const COMBO_RULES = [['exact', 'ровно'], ['min', 'не меньше'], ['max', 'не больше']];
 const ruleText = g => `${(COMBO_RULES.find(r => r[0] === g.rule) || COMBO_RULES[0])[1]} ${g.n}`;

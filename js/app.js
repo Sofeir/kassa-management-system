@@ -23,7 +23,7 @@ if (S.page === 'templates') { S.page = 'company'; S.ctab = 'tpls'; }
 if (!['overview', 'company', 'catalog', 'users', 'reports'].includes(S.page)) S.page = 'overview';
 if (!['structure', 'kassas', 'menu', 'ads', 'tpls'].includes(S.ctab)) S.ctab = 'structure'; /* «Пользователи» и «Шаблоны» теперь отдельные пункты меню */
 /* выбранное место при входе: вся организация; раскрытое в списке мест живёт только в сеансе */
-S.opened = {}; S.node = null;
+S.opened = {}; S.node = null; S.hkPath = []; S.hkOpen = {};
 function saveUI() { try { localStorage.setItem(UI_KEY, JSON.stringify({ as: S.as, org: S.org, page: S.page, node: S.node, period: S.period, uTab: S.uTab, ctab: S.ctab, mtab: S.mtab, menu: S.menu, rtab: S.rtab, secType: S.secType, secWho: S.secWho, secNew: S.secNew })); } catch (_) {} }
 function fixState() {
   if (!D.staff.some(x => x.id === S.as)) S.as = D.staff[0].id;
@@ -54,14 +54,37 @@ const RTABS = [['sales', 'Продажи', 'rep'], ['security', 'Журнал б
 /* ---------- каркас ---------- */
 function render() {
   fixState();
-  if (S.hkd && !(S.page === 'company' && S.ctab === 'menu' && S.mtab === 'keys')) S.hkd = null;
+  if (S.out) { $('#app').innerHTML = outScreen(); return; }
+  if (S.mtab !== 'keys') S.mtabPrev = S.mtab; /* выход из «Горячих клавиш» возвращает на прежнюю вкладку */
+  if (!hkOn()) { S.hkd = null; S.hkPop = null; }
   const page = PAGES.find(p => p[0] === S.page) || PAGES[0];
   const ft = $('.ctree'), fs = ft ? ft.scrollTop : 0, keep = RS_KEEP ? [($('.content') || {}).scrollTop, ($('.rslist') || {}).scrollTop] : null; RS_KEEP = false;
-  $('#app').innerHTML = `<div class="app${RO() ? ' ro' : ''}">${sidebar()}<div class="main"><div class="top"><strong style="font-size:18px">${page[1]}</strong><span class="grow"></span><span class="chip">${ico('info', 'x')} Тестовая версия · данные демонстрационные</span>${RO() ? `<span class="chip ro">${ico('eye', 'x')} Только просмотр</span>` : ''}<select class="input asel" data-chg="as" aria-label="Работать как">${D.staff.map(x => `<option value="${x.id}" ${x.id === staffNow().id ? 'selected' : ''}>${esc(x.name)}</option>`).join('')}</select></div><div class="content">${pageHtml()}</div></div></div>${flyout()}`;
+  const hg = $('.hkw-grid'), ht = $('.hkw-tree'), hgs = hg ? hg.scrollTop : 0, hgp = hg ? hg.dataset.p : '', hts = ht ? ht.scrollTop : 0;
+  $('#app').innerHTML = `<div class="app${RO() ? ' ro' : ''}"${hkOn() ? ' inert' : ''}>${sidebar()}<div class="main"><div class="top"><strong class="ttl">${page[1]}</strong><span class="grow"></span><span class="chip">${ico('info', 'x')} Тестовая версия · данные демонстрационные</span>${RO() ? `<span class="chip ro">${ico('eye', 'x')} Только просмотр</span>` : ''}${profile()}</div><div class="content">${pageHtml()}</div></div></div>${flyout()}${hkWin()}`;
   const f2 = $('.ctree'); if (f2) f2.scrollTop = fs;
+  const g2 = $('.hkw-grid'), t2 = $('.hkw-tree'); if (g2 && g2.dataset.p === hgp) g2.scrollTop = hgs; if (t2) t2.scrollTop = hts;
   if (keep) { if ($('.content') && keep[0]) $('.content').scrollTop = keep[0]; if ($('.rslist') && keep[1]) $('.rslist').scrollTop = keep[1]; }
   saveUI();
 }
+
+/* Профиль справа сверху: кто вы, «Работать как» (демо), профиль и уведомления, подсказки, выход */
+const NOTIFS = [['offline', 'Нет связи с кассой'], ['sec', 'Подозрительные операции на кассах'], ['resched', 'Переоценка вступила в силу'], ['edit', 'Изменения в меню и справочниках']];
+function profile() {
+  const s = staffNow(), r = roleNow();
+  return `<div class="prof"><button class="pbtn ${S.profOpen ? 'open' : ''}" data-act="me" aria-haspopup="menu" aria-expanded="${!!S.profOpen}" title="Профиль"><span class="av">${esc((s.name.trim()[0] || '?').toUpperCase())}</span><span class="pn">${esc(s.name)}</span>${ico('chev')}</button>${S.profOpen ? `<div class="profmenu" role="menu">
+    <div class="pm-h"><span class="av big">${esc((s.name.trim()[0] || '?').toUpperCase())}</span><div><b>${esc(s.name)}</b><span class="muted sm">${esc(r.name)}</span></div></div>
+    <div class="pm-as"><label for="as-sel">Работать как <span class="muted sm">(для показа)</span></label><select class="input" id="as-sel" data-chg="as">${D.staff.map(x => `<option value="${x.id}" ${x.id === s.id ? 'selected' : ''}>${esc(x.name)}</option>`).join('')}</select></div>
+    <button class="pm-i" role="menuitem" data-act="me-edit">${ico('user')}Профиль и уведомления</button>
+    <button class="pm-i" role="menuitem" data-act="me-hints">${ico('info')}Показать подсказки</button>
+    <button class="pm-i out" role="menuitem" data-act="me-out">${ico('out')}Выйти</button></div>` : ''}</div>`;
+}
+const outScreen = () => `<div class="outscr"><img src="img/asoft-emblem.png" alt=""><h1>Вы вышли</h1><p class="muted">Это демонстрационная версия: пароля нет. Нажмите кнопку, чтобы вернуться.</p><button class="btn p" data-act="signin">Войти снова</button></div>`;
+const HINTS = [
+  ['Дерево слева', 'Выберите место: организацию, подразделение, столовую или кассу. Вкладки справа покажут только его данные.'],
+  ['Меню', 'Слева разделы меню, справа позиции. Переключатель «В продаже» снимает позицию с кассы, не удаляя её. Кнопка «Позиция» открывает справочник с группами: отметьте нужное и добавьте всё сразу.'],
+  ['Горячие клавиши', 'Откроется окно размером с экран кассы. Слева группы, посередине плитки. Меняйте и нажмите «Сохранить». «Выйти» вернёт всё как было.'],
+  ['Поиск по сайту', 'Нажмите Ctrl+K или кнопку «Навигация по сайту» внизу слева: найдёт раздел, кассу, блюдо, человека.'],
+  ['Права', 'Если у вас «Только просмотр», кнопки изменений скрыты. Демонстрация ролей: «Работать как» в меню профиля.']];
 
 function sidebar() {
   const light = document.documentElement.dataset.theme === 'light';
@@ -125,7 +148,7 @@ function head(title, actions = '', sc = scope(), eyebrow = '') {
   const ids = chain(sc);
   const crumbs = ids.map((id, i) => i === ids.length - 1 ? `<b>${esc(nameOf(id))}</b>` : `<button class="cr" data-act="pick" data-id="${id}">${esc(nameOf(id))}</button>`).join('<span class="sep">›</span>');
   const back = sc !== S.org ? `<button class="scopebtn" data-act="up">${ico('chev', 'back')}Назад</button>` : '';
-  return `<div class="ph"><div>${eyebrow ? `<div class="eyebrow">${eyebrow}</div>` : ''}<h1>${esc(title)}</h1><div class="crumb">${back}${crumbs}</div></div><div class="acts">${actions}</div></div>`;
+  return `<div class="ph"><div><h1>${esc(title)}</h1><div class="crumb">${back}${crumbs}</div></div><div class="acts">${actions}</div></div>`;
 }
 const tabbar = (tabs, cur, key, acts = '') => `<div class="tabbar"><div class="tabs" role="tablist">${tabs.map(([id, l, ic]) => `<button class="tab ${cur === id ? 'on' : ''}" role="tab" aria-selected="${cur === id}" data-act="tab" data-key="${key}" data-id="${id}">${ico(ic)}<span>${l}</span></button>`).join('')}</div><div class="acts">${acts}</div></div>`;
 
@@ -299,7 +322,7 @@ const FTABS = [['main', 'Основное'], ['bc', 'Штрихкоды'], ['tec
 const bcChips = list => list.length ? list.map(b => `<span class="bcchip"><span class="num">${esc(b)}</span><button type="button" class="ibtn" data-act="bc-del" data-bc="${esc(b)}" title="Убрать штрихкод" aria-label="Убрать штрихкод ${esc(b)}">${ico('close')}</button></span>`).join('') : '<span class="muted">Штрихкодов пока нет.</span>';
 function usedBlock(c) {
   const ms = [...new Set(D.items.filter(i => i.cat === c.id).map(i => i.menu))].map(menuById).filter(Boolean);
-  const hk = D.hk.filter(m => m.groups.some(g => g.items.includes(c.id))), cb = D.combos.filter(x => x.groups.some(g => g.cats.includes(c.id)));
+  const hk = D.hk.filter(m => hkUses(m.groups, c.id)), cb = D.combos.filter(x => x.groups.some(g => g.cats.includes(c.id)));
   const mn = id => { const m = menuById(id); return m ? esc(m.name) : '—'; };
   const row = (ic, t, extra = '') => `<div class="urow">${ico(ic)}<span class="ut">${t}</span>${extra}</div>`;
   const out = ms.map(m => row('menu', `<b>Меню</b> «${esc(m.name)}»<span class="muted"> · ${esc(menuWhere(m).join(', ') || 'нигде не применено')}</span>`, `<button type="button" class="btn sm" data-act="cat-goto" data-id="${m.id}">Открыть меню</button>`))
@@ -500,7 +523,7 @@ function eqCard({ ic, title, on = null, line, sub = '', key = '', k, extra = '' 
 }
 function kassaView(k) {
   const e = k.eq, st = statusOf(k), days = fnDays(k), t = k.tpl && tplById(k.tpl), acq = acqOn(e);
-  const mn = menuOf(k.id), menuN = mn ? menuRows(mn.id).length : 0;
+  const mn = menuOf(k.id), menuN = mn ? activeRows(mn.id).length : 0;
   const go = (tab, label) => `<button class="btn sm" data-act="goto" data-tab="${tab}">${label}</button>`;
   const cards = [
     { ic: 'chip', title: 'Касса (ККТ)', line: `${esc(e.kkt.model)} · ${esc(e.kkt.conn)}${e.kkt.ip ? ' · ' + esc(e.kkt.ip) : ''}`, sub: `ФН № ${esc(e.kkt.fn || '—')}, до ${dmy(e.kkt.fnTill)}${days <= 30 ? ` <span class="warn-t">· ${days < 0 ? 'уже истёк' : 'осталось ' + days + ' дн'}</span>` : ''}` },
@@ -578,32 +601,42 @@ function menuBar({ sc, ms, m }) {
   return `<div class="card mbar"><div class="mb-top">${seg}<button class="btn" data-act="menu-new">${ico('plus')}Новое меню</button></div>${info}${kinfo}</div>`;
 }
 function pMenu() {
-  const c = menuCtx(), m = c.m, SUB = { day: mDay, combo: mCombo, keys: mKeys };
+  const c = menuCtx(), m = c.m, SUB = { day: mDay, combo: mCombo, keys: () => ['', ''] /* вместо страницы открывается окно, см. hkWin */ };
   const [acts, body] = !m ? ['', '<div class="card"><div class="empty">Меню ещё нет. Нажмите «Новое меню».</div></div>'] : SUB[S.mtab] ? SUB[S.mtab](m) : ['', soon(SOON[S.mtab])];
   return [acts, menuBar(c) + menuSeg() + body];
 }
 function mDay(m) {
-  const rows = menuRows(m.id);
+  const all = menuRows(m.id), secs = SECTIONS.filter(x => all.some(r => r.item.section === x));
+  if (S.msec && !secs.includes(S.msec)) S.msec = '';
+  const rows = S.msec ? all.filter(r => r.item.section === S.msec) : all, off = all.filter(r => r.item.off).length;
   let sect = '';
   const body = rows.map(r => {
     const it = r.item;
     let h = '';
-    if (it.section !== sect) { sect = it.section; const n = rows.filter(x => x.item.section === sect).length; h = `<tr class="sect"><td colspan="3"><span>${esc(sect)}</span><em>${n}</em></td></tr>`; }
+    if (it.section !== sect) { sect = it.section; const n = rows.filter(x => x.item.section === sect).length; h = `<tr class="sect"><td colspan="4"><span>${esc(sect)}</span><em>${n}</em><button class="ibtn sadd" data-act="item-add" data-s="${esc(sect)}" title="Добавить в «${esc(sect)}»" aria-label="Добавить в «${esc(sect)}»">${ico('plus')}</button></td></tr>`; }
     const c = catById(it.cat) || { unit: '' }, mult = it.coef !== 1 ? ` <span class="muted sm">× ${it.coef.toLocaleString('ru-RU')} ${esc(c.unit)}</span>` : '';
-    return h + `<tr><td>${esc(itemName(it))}${mult}${it.price != null ? ' <span class="tag w">своя цена</span>' : ''}</td><td class="r num"><b>${rub(r.price)}</b></td>
+    return h + `<tr class="${it.off ? 'off' : ''}"><td>${esc(itemName(it))}${mult}${it.price != null ? ' <span class="tag w">своя цена</span>' : ''}${it.off ? ' <span class="tag n">не продаётся</span>' : ''}</td><td class="r num"><b>${rub(r.price)}</b></td>
+      <td class="tg"><button class="sw ${it.off ? '' : 'on'}" role="switch" aria-checked="${!it.off}" aria-label="В продаже: ${esc(itemName(it))}" data-act="item-toggle" data-id="${it.id}"><i></i></button></td>
       <td class="acts"><button class="ibtn" data-act="item-edit" data-id="${it.id}" title="Изменить">${ico('pencil')}</button><button class="ibtn bad" data-act="item-del" data-id="${it.id}" title="Убрать из меню">${ico('trash')}</button></td></tr>`;
   }).join('');
-  return [`<button class="btn p" data-act="item-add">${ico('plus')}Позиция</button>`, `<div class="card flush">${rows.length ? `<table><tr><th>Позиция</th><th class="r">Цена</th><th class="acts"></th></tr>${body}</table>` : '<div class="empty">В меню нет позиций. Добавьте первую.</div>'}</div>`];
+  const side = `<nav class="mtree" aria-label="Разделы меню"><button class="mt ${S.msec ? '' : 'on'}" data-act="msec" data-s="">${ico('menu')}<span>Всё меню</span><em>${all.length}</em></button>${secs.map(x => `<button class="mt ${S.msec === x ? 'on' : ''}" data-act="msec" data-s="${esc(x)}">${ico('folder')}<span>${esc(x)}</span><em>${all.filter(r => r.item.section === x).length}</em></button>`).join('')}${off ? `<div class="mt-n muted sm">Не продаётся: ${off}</div>` : ''}</nav>`;
+  const tbl = `<div class="card flush">${rows.length ? `<table><tr><th>Позиция</th><th class="r">Цена</th><th class="tg">В продаже</th><th class="acts"></th></tr>${body}</table>` : `<div class="empty">${all.length ? 'В этом разделе пусто.' : 'В меню нет позиций. Добавьте первую.'}</div>`}</div>`;
+  return [`<button class="btn p" data-act="item-add">${ico('plus')}Добавить позицию</button>`, `<div class="mlay">${all.length ? side : ''}<div class="mmain">${tbl}</div></div>`];
+}
+/* окно «Добавить позицию»: слева группы справочника (как в горячих клавишах), справа поиск и список с галочками */
+const secOfCat = c => { for (const id of gAnc(c.group)) { const n = gById(id).name; if (SECTIONS.includes(n)) return n; } return 'Прочее'; };
+function menuPickBody(list, pre) {
+  const cnt = gCounts(list), g0 = gWalk().find(([g]) => g.name === pre && cnt[g.id]);
+  const side = gWalk().filter(([g]) => cnt[g.id]).map(([g, d]) => `<button type="button" class="pks ${g0 && g0[0] === g ? 'on' : ''}" style="--d:${d}" data-act="hk-pks" data-s="${g.id}">${ico('folder')}<span>${esc(g.name)}</span><em>${cnt[g.id]}</em></button>`).join('');
+  return `<div class="pkw"><div class="pkside"><button type="button" class="pks ${g0 ? '' : 'on'}" data-act="hk-pks" data-s="">${ico('menu')}<span>Все позиции</span><em>${list.length}</em></button>${side}${cnt.none ? `<button type="button" class="pks" data-act="hk-pks" data-s="none">${ico('box')}<span>Без группы</span><em>${cnt.none}</em></button>` : ''}</div>
+    <div class="pkmain"><input class="input" id="pk-q" type="search" placeholder="Поиск по названию" aria-label="Поиск позиции"><div class="pkbar"><span class="muted sm" id="pk-n"></span><button type="button" class="btn sm" data-act="hk-pka">Выбрать всё найденное</button></div>
+    <div class="pklist">${list.map(c => `<label class="pk" data-s="${gOwn(c) === 'none' ? 'none' : gAnc(c.group).join('|')}" data-n="${esc(c.name.toLowerCase())}"><input type="checkbox" name="d" value="${c.id}"><span class="pn">${esc(c.name)}<small class="muted">${esc(catTypeName(c.type))}</small></span><b class="num">${rub(c.price)}</b></label>`).join('')}<div class="muted" id="pk-empty" hidden>Ничего не найдено.</div></div>
+    <div class="pkfoot"><label for="f-sec">Раздел меню</label><select class="input" id="f-sec" name="sec"><option value="">Как в справочнике (по группе)</option>${SECTIONS.map(x => `<option ${x === pre ? 'selected' : ''}>${x}</option>`).join('')}</select></div></div></div>`;
 }
 /* Позиция меню = карточка справочника + раздел + коэффициент + (необязательно) своя цена меню */
 function itemForm(row, m) {
   const it = row ? row.item : { cat: '', section: SECTIONS[0], coef: 1, price: null }, cat = catById(it.cat);
-  let pick;
-  if (!row) {
-    const have = new Set(D.items.filter(i => i.menu === m.id).map(i => i.cat));
-    const list = D.cat.filter(c => c.org === S.org && !c.archived && !have.has(c.id)).sort(byName);
-    pick = list.length ? `<div class="field"><label for="f-cat">Позиция из справочника</label><select class="input" id="f-cat" name="cat">${list.map(c => `<option value="${c.id}">${esc(c.name)} · ${catTypeName(c.type)} · ${rub(c.price)}/${esc(c.unit)}</option>`).join('')}</select></div>` : `<div class="note w" style="margin-bottom:14px">${ico('warn')}<span>Всё из справочника уже в этом меню. Добавьте новую позицию в разделе «Справочники».</span></div>`;
-  } else pick = `<div class="field"><span class="lbl">Позиция</span><div><b>${esc(itemName(it))}</b> <span class="muted">· в справочнике ${rub(cat ? cat.price : 0)}/${esc(cat ? cat.unit : '')}</span></div></div>`;
+  const pick = `<div class="field"><span class="lbl">Позиция</span><div><b>${esc(itemName(it))}</b> <span class="muted">· в справочнике ${rub(cat ? cat.price : 0)}/${esc(cat ? cat.unit : '')}</span></div></div>`;
   return `${pick}<div class="frow"><div class="field"><label for="f-sec">Раздел</label><select class="input" id="f-sec" name="section">${SECTIONS.map(s => `<option ${s === it.section ? 'selected' : ''}>${s}</option>`).join('')}</select></div>
     <div class="field"><label for="f-coef" title="Сколько единицы справочника уходит на одну позицию меню: 100 г из килограмма = 0,1">Коэффициент</label><input class="input" id="f-coef" name="coef" inputmode="decimal" value="${it.coef}"></div></div>
     <div class="field"><label for="f-price">Цена в меню, ₽</label><input class="input" id="f-price" name="price" inputmode="decimal" placeholder="Пусто — ${row ? rub(itemPrice({ ...it, price: null })) : 'как в справочнике'}" value="${it.price == null ? '' : it.price}"></div>`;
@@ -660,75 +693,113 @@ function saveCombo(fd, c) {
   else { D.combos.push({ id: uid('cb'), menu: m.id, name, price, groups }); logAct(`Создан комплекс «${name}» (${rub(price)})`, mScope(m), S.org); }
 }
 
-/* ---------- Горячие клавиши: экран кассы. Смотреть можно всегда, править — только в режиме настройки (черновик, отмена, сохранить) ---------- */
+/* ---------- Горячие клавиши: окно ровно 1024×768, как на кассе. Входишь — остальное скрыто, выходишь — всё как было ---------- */
 const HK_COLORS = ['#3fbf8f', '#e0a43a', '#5aa0e6', '#c77be0', '#e5705f', '#4fc3c3'];
+const HK_W = 1024, HK_H = 768, HK_DEPTH = 3; /* глубже трёх уровней группы не вкладываются */
+const hkOn = () => S.page === 'company' && S.ctab === 'menu' && S.mtab === 'keys';
 function hkCtx() {
   const m = menuCtx().m, modes = m ? hkFor(m.id) : [];
   return { m, modes, cur: modes.find(x => x.id === S.hkMode) || modes[0] };
 }
 const hkColor = (g, i) => g.color || HK_COLORS[i % HK_COLORS.length];
 const hkPush = () => S.hkd.undo.push(JSON.stringify(S.hkd.groups));
-const hkCopyGroups = gs => gs.map((g, i) => ({ ...g, id: uid('hg'), color: hkColor(g, i), items: [...g.items] }));
-function mKeys(m) {
-  const { modes, cur } = hkCtx();
-  if (S.hkd && (!cur || S.hkd.id !== cur.id)) S.hkd = null;
-  const act = `<button class="btn p" data-act="hk-mode-add">${ico('plus')}Режим</button>`;
-  const intro = `<div class="note">${ico('info')}<span>Так выглядит экран кассы: режим, плитки-группы, в группе блюда из меню «${esc(m.name)}». Нажмите «Настроить кнопки», чтобы менять: до сохранения ничего не меняется, правки можно отменить.</span></div>`;
-  if (!cur) return [act, `${intro}<div class="card"><div class="empty">Режимов пока нет. Добавьте первый.</div></div>`];
-  const ed = !!S.hkd, groups = ed ? S.hkd.groups : cur.groups;
-  const inMenu = new Map(menuRows(m.id).map(r => [r.item.cat, r]));
-  const open = groups.find(g => g.id === S.hkGrp);
-  const modeBtns = `<div class="hkmodes">${modes.map(x => `<button class="hkmode ${x === cur ? 'on' : ''}" data-act="hk-mode" data-id="${x.id}" ${ed && x !== cur ? 'disabled' : ''}>${esc(x.name)}</button>`).join('')}</div>`;
-  const manage = ed ? '' : `<div class="hk-top"><div class="hk-t"><b>${esc(cur.name)}</b>${cur === modes[0] ? '<span class="tag">при входе</span>' : ''}</div>
-    <div class="hk-a"><button class="btn" data-act="hk-mode-ren">${ico('pencil')}Переименовать</button>
-      ${cur === modes[0] ? '' : '<button class="btn" data-act="hk-mode-main">Сделать основным</button>'}
-      <button class="btn" data-act="hk-mode-copy">Дублировать</button>
-      <button class="btn bad" data-act="hk-mode-del">Удалить</button></div></div>`;
-  const tools = (...b) => ed ? `<span class="hkt-b">${b.join('')}</span>` : '';
-  const ib = (a, ic, t, id, extra = '') => `<button class="ibtn ${a === 'hk-grp-del' || a === 'hk-dish-del' ? 'bad' : ''}" data-act="${a}" data-id="${id}" ${extra} title="${t}" aria-label="${t}">${ico(ic)}</button>`;
-  const top = `<div class="hkscr-top">${modeBtns}<span class="grow"></span>${ed ? '<span class="tag w">Режим настройки</span>' : `<button class="btn p" data-act="hk-edit">${ico('pencil')}Настроить кнопки</button>`}</div>`;
-  const rib = open ? `<div class="hkrib"><button class="hkrb-back" data-act="hk-open" data-id="" title="Назад" aria-label="Назад">${ico('chev', 'back')}</button><div class="hkrb-l">${groups.map((g, i) => `<button class="hkrb ${g === open ? 'on' : ''}" style="--c:${hkColor(g, i)}" data-act="hk-open" data-id="${g.id}"><i></i><span>${esc(g.name)}</span></button>`).join('')}</div></div>` : '';
-  let tiles;
-  if (!open) {
-    tiles = groups.map((g, i) => {
-      const n = g.items.length, cnt = `${n} ${plural(n, 'блюдо', 'блюда', 'блюд')}`;
-      const inner = `<span class="gi">${ico('folder')}</span><span class="nm">${esc(g.name)}</span><span class="bot"><span class="cn">${cnt}</span>${tools(ib('hk-grp-edit', 'pencil', 'Название, цвет и блюда', g.id), ib('hk-grp-del', 'trash', 'Удалить группу', g.id))}</span>`;
-      const st = `style="--c:${hkColor(g, i)}"`;
-      return ed ? `<div class="hkt group edit" ${st} draggable="true" data-hkdrag="g" data-id="${g.id}" data-act="hk-open">${inner}</div>` : `<button class="hkt group" ${st} data-act="hk-open" data-id="${g.id}">${inner}</button>`;
-    }).join('') + (ed ? `<button class="hkt add" data-act="hk-grp-add">${ico('plus')}<b>Группа</b></button>` : '');
-    if (!groups.length && !ed) tiles = `<div class="hkempty">${ico('folder')}<b>Кнопок пока нет</b><span>Нажмите «Настроить кнопки» и добавьте первую группу.</span></div>`;
-  } else {
-    tiles = open.items.map(id => {
-      const r = inMenu.get(id), c = catById(id);
-      return `<div class="hkt dish ${r ? '' : 'off'} ${ed ? 'edit' : ''}" ${ed ? `draggable="true" data-hkdrag="d" data-id="${id}"` : ''}><span class="nm">${esc(r ? itemName(r.item) : c ? c.name : '—')}</span><span class="bot">${r ? `<span class="pr num">${rub(r.price)}</span>` : '<span class="cn">не продаётся</span>'}${tools(ib('hk-dish-del', 'trash', 'Убрать из группы', open.id, `data-dish="${id}"`))}</span></div>`;
-    }).join('') + (ed ? `<button class="hkt add" data-act="hk-grp-edit" data-id="${open.id}">${ico('plus')}<b>Блюдо</b></button>` : '');
-    if (!open.items.length && !ed) tiles = `<div class="hkempty">${ico('folder')}<b>В группе пока пусто</b><span>Нажмите «Настроить кнопки», чтобы добавить блюда.</span></div>`;
+const hkDirty = () => !!(S.hkd && S.hkd.undo.length);
+/* копия дерева групп; fresh = новые id (для копии режима), иначе id те же (черновик) */
+const hkClone = (gs, fresh) => gs.map((g, i) => ({ ...g, id: fresh ? uid('hg') : g.id, color: hkColor(g, i), items: [...g.items], kids: hkClone(g.kids || [], fresh) }));
+const hkUses = (gs, id) => gs.some(g => g.items.includes(id) || hkUses(g.kids || [], id));
+const hkCnt = g => g.items.length + (g.kids || []).reduce((s, k) => s + hkCnt(k), 0);
+const hkHeight = g => 1 + Math.max(0, ...(g.kids || []).map(hkHeight));
+function hkFind(gs, id, par = null, depth = 1) {
+  for (const g of gs) { if (g.id === id) return { g, list: gs, par, depth }; const r = hkFind(g.kids || [], id, g, depth + 1); if (r) return r; }
+  return null;
+}
+function hkWalk(gs, f, d = 1) { gs.forEach(g => { f(g, d); hkWalk(g.kids || [], f, d + 1); }); }
+/* открытая группа по S.hkPath; битый путь (группу удалили или переместили) обрезается */
+function hkNode(groups) {
+  const p = []; let list = groups, node = null;
+  for (const id of S.hkPath || []) { const g = list.find(x => x.id === id); if (!g) break; p.push(id); node = g; list = g.kids || []; }
+  S.hkPath = p; return node;
+}
+const hkList = () => { const node = hkNode(S.hkd.groups); return node ? (node.kids = node.kids || []) : S.hkd.groups; };
+const hkFit = () => Math.min(1, (innerWidth - 16) / HK_W, (innerHeight - 16) / HK_H);
+function hkWin() {
+  if (!hkOn()) return '';
+  const { m, modes, cur } = hkCtx(); if (!m) return '';
+  const ro = RO();
+  if (!ro && cur && (!S.hkd || S.hkd.id !== cur.id)) S.hkd = { id: cur.id, groups: hkClone(cur.groups, false), undo: [] };
+  if (!cur || ro) S.hkd = null;
+  const ed = !!S.hkd, groups = ed ? S.hkd.groups : cur ? cur.groups : [];
+  const node = hkNode(groups), path = S.hkPath, open = S.hkOpen = S.hkOpen || {};
+  const inMenu = new Map(activeRows(m.id).map(r => [r.item.cat, r]));
+  const total = groups.reduce((s, g) => s + hkCnt(g), 0);
+  const trow = (g, d, trail, i) => {
+    const kids = g.kids || [], p = [...trail, g.id], on = path.join() === p.join(), isOpen = open[g.id] ?? path.includes(g.id);
+    return `<div class="hktn ${on ? 'on' : ''}" style="--d:${d};--c:${hkColor(g, i)}"><button class="hkfold ${kids.length ? '' : 'none'} ${isOpen ? '' : 'shut'}" data-act="hk-fold" data-id="${g.id}" aria-label="Свернуть или развернуть">${ico('chev')}</button>
+      <button class="hktr" data-act="hk-open" data-path="${p.join(',')}">${kids.length ? ico('folder') : '<i></i>'}<span class="nm">${esc(g.name)}</span><span class="cn">${hkCnt(g)}</span></button></div>` + (kids.length && isOpen ? kids.map((k, j) => trow(k, d + 1, p, j)).join('') : '');
+  };
+  const tree = `<div class="hktn root ${path.length ? '' : 'on'}" style="--d:0"><span class="hkfold none"></span><button class="hktr" data-act="hk-open" data-path="">${ico('key')}<span class="nm">Все группы</span><span class="cn">${total}</span></button></div>` + groups.map((g, i) => trow(g, 0, [], i)).join('');
+  /* путь-крошки */
+  const crumbs = [`<button class="${path.length ? '' : 'on'}" data-act="hk-open" data-path="">Все группы</button>`];
+  path.forEach((id, i) => { const g = hkFind(groups, id).g; crumbs.push(ico('chev', 'sep') + `<button class="${i === path.length - 1 ? 'on' : ''}" data-act="hk-open" data-path="${path.slice(0, i + 1).join(',')}">${esc(g.name)}</button>`); });
+  /* плитки */
+  const list = node ? (node.kids || []) : groups, items = node ? node.items : [];
+  const dots = (a, id, t) => ed ? `<button class="ibtn more" data-act="${a}" data-id="${id}" data-pop title="${t}" aria-label="${t}">${ico('dots')}</button>` : '';
+  let tiles = list.map((g, i) => {
+    const n = hkCnt(g), k = (g.kids || []).length;
+    return `<div class="hkt group ${ed ? 'edit' : ''}" role="button" tabindex="0" style="--c:${hkColor(g, i)}" ${ed ? 'draggable="true" data-hkdrag="g"' : ''} data-id="${g.id}" data-act="hk-open" data-path="${[...path, g.id].join(',')}">
+      <span class="gi">${ico('folder')}</span><span class="nm">${esc(g.name)}</span><span class="bot"><span class="cn">${n} ${plural(n, 'блюдо', 'блюда', 'блюд')}${k ? ` · ${k} ${plural(k, 'подгруппа', 'подгруппы', 'подгрупп')}` : ''}</span></span>${dots('hk-tile', g.id, 'Действия с группой')}</div>`;
+  }).join('') + items.map(id => {
+    const r = inMenu.get(id), c = catById(id);
+    return `<div class="hkt dish ${r ? '' : 'off'} ${ed ? 'edit' : ''}" ${ed ? `draggable="true" data-hkdrag="d" data-id="${id}"` : ''}><span class="nm">${esc(r ? itemName(r.item) : c ? c.name : '—')}</span><span class="bot">${r ? `<span class="pr num">${rub(r.price)}</span>` : '<span class="cn">не продаётся</span>'}${ed ? `<span class="hkt-b"><button class="ibtn bad" data-act="hk-dish-del" data-id="${node.id}" data-dish="${id}" title="Убрать из группы" aria-label="Убрать из группы">${ico('trash')}</button></span>` : ''}</span></div>`;
+  }).join('');
+  if (ed) tiles += node ? `<button class="hkt add" data-act="hk-pick">${ico('plus')}<b>Добавить товары</b></button>` : `<button class="hkt add" data-act="hk-grp-add">${ico('plus')}<b>Группа</b></button>`;
+  if (!tiles) tiles = `<div class="hkempty">${ico('folder')}<b>${node ? 'В группе пока пусто' : cur ? 'Кнопок пока нет' : 'Режимов пока нет'}</b><span>${ro ? 'Правки вам не разрешены.' : !cur ? 'Откройте список режимов вверху и добавьте первый.' : 'Добавьте группу или соберите группы из разделов меню.'}</span></div>`;
+  /* всплывающие меню: в координатах окна, окно может быть уменьшено */
+  let pop = '';
+  const P = S.hkPop;
+  if (P && P.k === 'tile' && ed && hkFind(groups, P.id)) {
+    const b = (a, ic, t, cls = '') => `<button class="${cls}" data-act="${a}" data-id="${P.id}">${ico(ic)}${t}</button>`;
+    pop = `<div class="hkpop" style="left:${Math.max(8, Math.min(P.x, HK_W - 232))}px;top:${Math.min(P.y, HK_H - 292)}px">${b('hk-grp-edit', 'pencil', 'Переименовать и цвет')}${b('hk-grp-dup', 'tpl', 'Дублировать')}${b('hk-grp-move', 'tree', 'Переместить в…')}${b('hk-grp-left', 'chev', 'Сдвинуть левее', 'l')}${b('hk-grp-right', 'chev', 'Сдвинуть правее', 'r')}<hr>${b('hk-grp-del', 'trash', 'Удалить группу', 'bad')}</div>`;
+  } else if (P && P.k === 'modes') {
+    const mb = (a, t, cls = '') => `<button class="${cls}" data-act="${a}">${t}</button>`;
+    pop = `<div class="hkpop wide" style="left:${Math.max(8, Math.min(P.x, HK_W - 272))}px;top:${P.y}px">${modes.map(x => `<button class="${x === cur ? 'on' : ''}" data-act="hk-mode" data-id="${x.id}">${x === cur ? ico('check') : '<span class="sp"></span>'}<span class="nm">${esc(x.name)}</span>${x === modes[0] ? '<span class="tag">при входе</span>' : ''}</button>`).join('')}${ro ? '' : `<hr>${mb('hk-mode-add', 'Новый режим')}${cur ? mb('hk-mode-ren', 'Переименовать') + mb('hk-mode-copy', 'Дублировать') + (cur === modes[0] ? '' : mb('hk-mode-main', 'Сделать основным')) + mb('hk-mode-del', 'Удалить режим', 'bad') : ''}`}</div>`;
   }
-  const foot = ed ? `<div class="hkscr-foot"><span class="muted sm hkh">Перетаскивайте плитки, чтобы поменять порядок.</span><span class="hkf-b">
-    <button class="btn" data-act="hk-undo" ${S.hkd.undo.length ? '' : 'disabled'}>${ico('undo')}Отменить действие</button><button class="btn" data-act="hk-cancel">Отмена</button><button class="btn p" data-act="hk-commit">Сохранить</button></span></div>` : '';
-  return [act, `${intro}${manage}<div class="hkscr ${ed ? 'edit' : ''}">${top}${rib}<div class="hkscr-grid">${tiles}</div>${foot}</div>`];
+  const k = hkFit(), dirty = hkDirty(), below = path.length < HK_DEPTH;
+  return `<div class="hkwin-veil"><div class="hkwin" style="transform:scale(${k})" role="dialog" aria-label="Горячие клавиши">
+    <div class="hkw-h"><span class="hkw-logo">${ico('key')}</span><div class="hkw-t"><b>Горячие клавиши</b><span>Меню «${esc(m.name)}» · так выглядит экран кассы${ro ? ' · только просмотр' : ''}</span></div><span class="grow"></span>
+      ${dirty ? '<span class="tag w">Есть несохранённые правки</span>' : ''}
+      ${ed ? `<button class="btn" data-act="hk-undo" ${dirty ? '' : 'disabled'}>${ico('undo')}Отменить</button>` : ''}<button class="btn" data-act="hk-exit">${ico('close')}Выйти</button>${ed ? `<button class="btn p" data-act="hk-commit" ${dirty ? '' : 'disabled'}>${ico('check')}Сохранить</button>` : ''}</div>
+    <div class="hkw-body"><aside class="hkw-tree" aria-label="Структура кнопок">${tree}</aside>
+      <section class="hkw-main"><div class="hkw-bar"><button class="hkchip" data-act="hk-modes" data-pop aria-haspopup="menu">${ico('key')}<span>${cur ? esc(cur.name) : 'Нет режимов'}</span>${ico('chev')}</button><span class="grow"></span>
+        ${ed ? `<button class="btn" data-act="hk-fromcat" ${below ? '' : 'disabled'}>Собрать из групп</button><button class="btn" data-act="hk-grp-add" ${below ? '' : 'disabled title="Глубже трёх уровней нельзя"'}>${ico('plus')}${node ? 'Подгруппа' : 'Группа'}</button><button class="btn p" data-act="hk-pick" ${node ? '' : 'disabled title="Сначала откройте группу"'}>${ico('plus')}Добавить товары</button>` : ''}</div>
+        <div class="hkcr">${crumbs.join('')}</div>
+        <div class="hkw-grid" data-p="${path.join()}">${tiles}</div>
+        <div class="hkw-foot">${ed ? 'Перетаскивайте плитки, чтобы поменять порядок. «⋯» на группе: переименовать, переместить, удалить. Всё можно отменить кнопкой «Отменить».' : 'Здесь можно только смотреть.'}</div></section></div>
+    ${pop}</div></div>`;
 }
-function hkGroupForm(g, m) {
-  const rows = menuRows(m.id), have = new Set(rows.map(r => r.item.cat));
-  const pk = (id, name, price) => `<label class="pk"><input type="checkbox" name="d" value="${id}" ${g.items.includes(id) ? 'checked' : ''}><span class="pn">${esc(name)}</span>${price == null ? '<span class="tag w">нет в меню</span>' : `<b class="num">${rub(price)}</b>`}</label>`;
-  const secs = SECTIONS.map(s => [s, rows.filter(r => r.item.section === s)]).filter(x => x[1].length);
-  const lost = g.items.filter(id => !have.has(id));
-  return `<div class="field"><label for="f-name">Название группы</label><input class="input" id="f-name" name="name" required placeholder="Например: Первые блюда" value="${esc(g.name)}"></div>
-    <div class="field"><label>Цвет плитки</label><div class="hkcols">${HK_COLORS.map(c => `<label class="hksw" title="${c}"><input type="radio" name="color" value="${c}" ${g.color === c ? 'checked' : ''}><i style="--c:${c}"></i></label>`).join('')}</div></div>
-    ${secs.map(([s, rs]) => `<div class="lvl pkh">${esc(s)}</div><div class="pkgrid">${rs.map(r => pk(r.item.cat, itemName(r.item), r.price)).join('')}</div>`).join('') || '<div class="muted">В меню нет блюд. Сначала добавьте их в «Меню».</div>'}
-    ${lost.length ? `<div class="lvl pkh">Убрали из меню</div><div class="pkgrid">${lost.map(id => pk(id, (catById(id) || { name: '—' }).name, null)).join('')}</div>` : ''}`;
+/* окно уменьшается целиком, пока экран меньше 1024×768, и ничего не перекраивается */
+addEventListener('resize', () => { const w = $('.hkwin'); if (w) w.style.transform = `scale(${hkFit()})`; });
+const hkPopAt = (el, right) => { const w = $('.hkwin').getBoundingClientRect(), b = el.getBoundingClientRect(), k = w.width / HK_W; return { x: ((right ? b.right : b.left) - w.left) / k - (right ? 224 : 0), y: (b.bottom - w.top) / k + 4 }; };
+const hkSwatches = c => `<div class="field"><label>Цвет плитки</label><div class="hkcols">${HK_COLORS.map(x => `<label class="hksw" title="${x}"><input type="radio" name="color" value="${x}" ${c === x ? 'checked' : ''}><i style="--c:${x}"></i></label>`).join('')}</div></div>`;
+const hkNameForm = (name, color) => `<div class="field"><label for="f-name">Название группы</label><input class="input" id="f-name" name="name" required placeholder="Например: Первые блюда" value="${esc(name)}"></div>${hkSwatches(color)}`;
+/* окно «Добавить товары»: слева разделы меню, справа блюда с поиском. Фильтр и счётчик работают на месте, без перерисовки */
+function pkFilter() {
+  const q = ($('#pk-q').value || '').trim().toLowerCase(), s = ($('.pks.on') || {}).dataset ? $('.pks.on').dataset.s : '';
+  let found = 0, sel = 0;
+  document.querySelectorAll('.pklist .pk').forEach(r => {
+    const ok = (!s || ('|' + r.dataset.s + '|').includes('|' + s + '|')) && (!q || r.dataset.n.includes(q)); r.hidden = !ok;
+    const c = r.querySelector('input'); if (ok) found++; if (c.checked && !c.disabled) sel++;
+  });
+  $('#pk-n').textContent = `Найдено: ${found}. Отмечено: ${sel}`;
+  const e = $('#pk-empty'); if (e) e.hidden = found > 0;
 }
-/* правит только черновик: в данные попадает при «Сохранить» */
-function saveHkGroup(fd, gid) {
-  const name = String(fd.get('name')).trim(), items = fd.getAll('d'), color = fd.get('color');
-  if (!name) { toast('Введите название группы'); return false; }
-  if (!items.length) { toast('Выберите хотя бы одно блюдо'); return false; }
-  hkPush();
-  const g = gid && S.hkd.groups.find(x => x.id === gid);
-  if (g) { g.name = name; g.items = items; if (color) g.color = color; }
-  else { const n = { id: uid('hg'), name, items, color: color || HK_COLORS[S.hkd.groups.length % HK_COLORS.length] }; S.hkd.groups.push(n); S.hkGrp = n.id; }
+function hkPickBody(m, node) {
+  const rows = activeRows(m.id), have = new Set(node.items), secs = SECTIONS.filter(s => rows.some(r => r.item.section === s));
+  return `<div class="pkw"><div class="pkside"><button type="button" class="pks on" data-act="hk-pks" data-s="">Всё меню<em>${rows.length}</em></button>${secs.map(s => `<button type="button" class="pks" data-act="hk-pks" data-s="${esc(s)}">${esc(s)}<em>${rows.filter(r => r.item.section === s).length}</em></button>`).join('')}</div>
+    <div class="pkmain"><input class="input" id="pk-q" type="search" placeholder="Поиск по названию" aria-label="Поиск блюда"><div class="pkbar"><span class="muted sm" id="pk-n"></span><button type="button" class="btn sm" data-act="hk-pka">Выбрать всё найденное</button></div>
+    <div class="pklist">${rows.map(r => `<label class="pk" data-s="${esc(r.item.section)}" data-n="${esc(itemName(r.item).toLowerCase())}"><input type="checkbox" name="d" value="${r.item.cat}" ${have.has(r.item.cat) ? 'checked disabled' : ''}><span class="pn">${esc(itemName(r.item))}</span>${have.has(r.item.cat) ? '<span class="tag n">уже в группе</span>' : `<b class="num">${rub(r.price)}</b>`}</label>`).join('') || '<div class="muted">В меню нет блюд. Сначала добавьте их в «Меню».</div>'}<div class="muted" id="pk-empty" hidden>Ничего не найдено.</div></div></div></div>`;
 }
-/* перетаскивание плиток в режиме настройки */
+/* перетаскивание плиток: порядок внутри открытой группы */
 let HK_DRAG = null;
 const hkClear = () => document.querySelectorAll('.hkt.over,.hkt.after,.hkt.drag').forEach(x => x.classList.remove('over', 'after', 'drag'));
 document.addEventListener('dragstart', e => {
@@ -745,7 +816,7 @@ document.addEventListener('drop', e => {
   if (!HK_DRAG || !S.hkd) return;
   const t = e.target.closest('[data-hkdrag]'); if (!t || t.dataset.hkdrag !== HK_DRAG.kind || t.dataset.id === HK_DRAG.id) { hkClear(); HK_DRAG = null; return; }
   e.preventDefault();
-  const after = t.classList.contains('after'), open = S.hkd.groups.find(g => g.id === S.hkGrp), list = HK_DRAG.kind === 'g' ? S.hkd.groups : open && open.items;
+  const after = t.classList.contains('after'), node = hkNode(S.hkd.groups), list = HK_DRAG.kind === 'g' ? hkList() : node && node.items;
   const idOf = x => HK_DRAG.kind === 'g' ? x.id : x;
   if (list) {
     hkPush();
@@ -755,7 +826,12 @@ document.addEventListener('drop', e => {
   HK_DRAG = null; render();
 });
 document.addEventListener('dragend', () => { HK_DRAG = null; hkClear(); });
-
+function hkShift(el, dir) {
+  if (!S.hkd) return; S.hkPop = null; const f = hkFind(S.hkd.groups, el.dataset.id); if (!f) return;
+  const i = f.list.indexOf(f.g), j = i + dir;
+  if (j < 0 || j >= f.list.length) { toast(dir < 0 ? 'Группа уже первая' : 'Группа уже последняя'); render(); return; }
+  hkPush(); f.list.splice(i, 1); f.list.splice(j, 0, f.g); render();
+}
 
 /* ---------- Пользователи и профили ---------- */
 function pUsers() {
@@ -997,8 +1073,8 @@ function pJournal() {
 
 /* ---------- окна ---------- */
 let mSave = null;
-function openModal({ title, body, save, label = 'Сохранить', sheet = false, danger = false }) {
-  if (RO()) save = null; /* только просмотр: окно без кнопки «Сохранить» */
+function openModal({ title, body, save, label = 'Сохранить', sheet = false, danger = false, always = false }) {
+  if (RO() && !always) save = null; /* только просмотр: окно без кнопки «Сохранить» */
   mSave = save;
   /* sheet = форма с длинным содержимым: то же окно по центру, только шире */
   $('#modal').innerHTML = `<div class="veil"><div class="modal ${sheet ? 'wide' : ''}" role="dialog" aria-modal="true" aria-label="${esc(title)}">
@@ -1089,7 +1165,7 @@ const A = {
   /* меню */
   'menu-new'() {
     const n = D.menus.filter(m => m.org === S.org).length + 1;
-    askName('Новое меню', 'Меню №' + n, v => { const m = { id: uid('m'), org: S.org, name: v, nodes: [] }; D.menus.push(m); S.menu = m.id; S.hkMode = null; S.hkGrp = null; logAct(`Создано меню «${v}»`, S.org, S.org); });
+    askName('Новое меню', 'Меню №' + n, v => { const m = { id: uid('m'), org: S.org, name: v, nodes: [] }; D.menus.push(m); S.menu = m.id; S.hkMode = null; S.hkPath = []; logAct(`Создано меню «${v}»`, S.org, S.org); });
   },
   'menu-ren'() { const m = menuCtx().m; askName('Название меню', m.name, v => { logAct(`Меню «${m.name}» переименовано в «${v}»`, mScope(m), S.org); m.name = v; }); },
   'menu-copy'() {
@@ -1098,15 +1174,15 @@ const A = {
       const c = { id: uid('m'), org: m.org, name: v, nodes: [] }; D.menus.push(c);
       D.items.filter(i => i.menu === m.id).forEach(i => D.items.push({ ...i, id: uid('i'), menu: c.id }));
       combosFor(m.id).forEach(x => D.combos.push({ ...x, id: uid('cb'), menu: c.id, groups: x.groups.map(g => ({ ...g, id: uid('g'), cats: [...g.cats] })) }));
-      hkFor(m.id).forEach(x => D.hk.push({ ...x, id: uid('hk'), menu: c.id, groups: hkCopyGroups(x.groups) }));
-      S.menu = c.id; S.hkMode = null; S.hkGrp = null; logAct(`Создано меню «${v}» (копия «${m.name}»)`, S.org, S.org);
+      hkFor(m.id).forEach(x => D.hk.push({ ...x, id: uid('hk'), menu: c.id, groups: hkClone(x.groups, true) }));
+      S.menu = c.id; S.hkMode = null; S.hkPath = []; logAct(`Создано меню «${v}» (копия «${m.name}»)`, S.org, S.org);
     });
   },
   'menu-del'() {
     const m = menuCtx().m, n = menuKassas(m).length;
     openModal({ title: 'Удалить «' + m.name + '»?', label: 'Удалить', danger: true,
       body: `<p class="muted">${n ? `Меню сейчас работает на кассах: ${n}. После удаления они получат меню сверху по структуре, а если его нет, останутся без меню. ` : ''}Позиции, комплексы и режимы горячих клавиш этого меню удалятся. В справочнике блюда останутся. Действие нельзя отменить.</p>`,
-      save: () => { logAct(`Удалено меню «${m.name}»`, mScope(m), S.org); D.menus = D.menus.filter(x => x !== m); D.items = D.items.filter(i => i.menu !== m.id); D.combos = D.combos.filter(c => c.menu !== m.id); D.hk = D.hk.filter(h => h.menu !== m.id); S.menu = null; S.hkMode = null; S.hkGrp = null; } });
+      save: () => { logAct(`Удалено меню «${m.name}»`, mScope(m), S.org); D.menus = D.menus.filter(x => x !== m); D.items = D.items.filter(i => i.menu !== m.id); D.combos = D.combos.filter(c => c.menu !== m.id); D.hk = D.hk.filter(h => h.menu !== m.id); S.menu = null; S.hkMode = null; S.hkPath = []; } });
   },
   'menu-where'() {
     const m = menuCtx().m;
@@ -1127,16 +1203,35 @@ const A = {
         S.menu = m.id; logAct(`${k.name}: назначено меню «${m.name}»`, k.id, S.org);
       } });
   },
-  'item-add'() {
-    const m = menuCtx().m;
+  me() { S.profOpen = !S.profOpen; S.orgOpen = false; render(); },
+  'me-edit'() {
+    S.profOpen = false; const s = staffNow(), r = roleNow(), on = s.notif || { offline: true, sec: true };
+    openModal({ title: 'Профиль и уведомления', always: true, body: `<div class="field"><label for="f-pn">Имя</label><input class="input" id="f-pn" name="name" required value="${esc(s.name)}"></div>
+      <div class="field"><span class="lbl">Роль</span><div><b>${esc(r.name)}</b> <span class="muted">· её меняет администратор в разделе «Пользователи»</span></div></div>
+      <div class="field"><span class="lbl">Присылать уведомления</span><div class="checks">${NOTIFS.map(([k, l]) => `<label class="chk"><input type="checkbox" name="n" value="${k}" ${on[k] ? 'checked' : ''}><span>${l}</span></label>`).join('')}</div></div>`,
+      save: fd => { const v = String(fd.get('name')).trim(); if (!v) { toast('Введите имя'); return false; } s.name = v; s.notif = Object.fromEntries(NOTIFS.map(([k]) => [k, fd.getAll('n').includes(k)])); toast('Профиль сохранён'); } });
+  },
+  'me-hints'() { S.profOpen = false; openModal({ title: 'Подсказки', always: true, label: 'Понятно', body: `<div class="hints">${HINTS.map(([t, x]) => `<div class="hint"><b>${t}</b><p class="muted">${x}</p></div>`).join('')}</div>` , save: () => {} }); },
+  'me-out'() { S.profOpen = false; openModal({ title: 'Выйти из системы?', always: true, label: 'Выйти', danger: true, body: '<p class="muted">Несохранённого здесь нет: все правки записываются сразу. Вернуться можно кнопкой «Войти снова».</p>', save: () => { S.out = true; } }); },
+  signin() { S.out = false; render(); },
+  msec(el) { S.msec = el.dataset.s || ''; render(); },
+  'item-toggle'(el) {
+    const it = D.items.find(i => i.id === el.dataset.id), m = menuCtx().m; if (!it) return;
+    it.off = !it.off; logAct(`Меню «${m.name}»: «${itemName(it)}» ${it.off ? 'снята с продажи' : 'снова в продаже'}`, mScope(m), S.org); save(); render();
+  },
+  'item-add'(el) {
+    const m = menuCtx().m, have = new Set(D.items.filter(i => i.menu === m.id).map(i => i.cat));
+    const list = D.cat.filter(c => c.org === S.org && !c.archived && !have.has(c.id)).sort(byName), pre = el.dataset.s || S.msec || '';
     if (!D.cat.some(c => c.org === S.org && !c.archived)) { toast('Сначала добавьте позиции в каталог'); return; }
-    openModal({ title: 'Позиция в меню «' + m.name + '»', body: itemForm(null, m), save: fd => {
-      const cat = catById(fd.get('cat')), coef = num(fd.get('coef')), raw = String(fd.get('price')).trim(), price = raw === '' ? null : num(raw);
-      if (!cat) { toast('Выберите позицию из справочника'); return false; }
-      if (!(coef > 0) || (price !== null && !(price >= 0))) { toast('Проверьте коэффициент и цену'); return false; }
-      D.items.push({ id: uid('i'), menu: m.id, cat: cat.id, coef, section: fd.get('section'), price }); cat.hist = true;
-      logAct(`В меню «${m.name}» добавлена позиция «${cat.name}» (${rub(price ?? Math.round(cat.price * coef * 100) / 100)})`, mScope(m), S.org);
+    if (!list.length) { toast('Всё из справочника уже в этом меню'); return; }
+    openModal({ title: 'Добавить в меню «' + m.name + '»', sheet: true, label: 'Добавить', body: menuPickBody(list, pre), save: fd => {
+      const ids = fd.getAll('d').filter(id => !have.has(id)), forced = String(fd.get('sec'));
+      if (!ids.length) { toast('Отметьте хотя бы одну позицию'); return false; }
+      const names = ids.map(id => { const c = catById(id); D.items.push({ id: uid('i'), menu: m.id, cat: id, coef: 1, section: forced || secOfCat(c), price: null }); c.hist = true; return c.name; });
+      logAct(`В меню «${m.name}» добавлено: ${names.length > 3 ? names.length + ' ' + plural(names.length, 'позиция', 'позиции', 'позиций') : names.map(x => '«' + x + '»').join(', ')}`, mScope(m), S.org);
+      toast('Добавлено в меню: ' + names.length);
     } });
+    pkFilter();
   },
   'item-edit'(el) {
     const m = menuCtx().m, it = D.items.find(i => i.id === el.dataset.id), name = itemName(it);
@@ -1158,7 +1253,7 @@ const A = {
   'cat-edit'(el) { const c = catById(el.dataset.id); openModal({ title: c.name, sheet: true, body: catForm(c, false), save: fd => saveCat(fd, c) }); },
   'cat-del'(el) {
     const c = catById(el.dataset.id), used = catUsed(c.id), inCombo = D.combos.filter(x => x.groups.some(g => g.cats.includes(c.id))).length;
-    const inHk = D.hk.filter(m => m.groups.some(g => g.items.includes(c.id))).length;
+    const inHk = D.hk.filter(m => hkUses(m.groups, c.id)).length;
     if (inHk) { toast(`«${c.name}» лежит на горячих клавишах (режимов: ${inHk}). Сначала уберите её оттуда.`); return; }
     if (inCombo) { toast(`«${c.name}» входит в комплексы (${inCombo}). Сначала уберите её из комплексов.`); return; }
     if (used) { toast(`«${c.name}» стоит в меню (${used}). Сначала уберите её из меню.`); return; }
@@ -1235,35 +1330,91 @@ const A = {
   'grp-add'() { $('#grps').insertAdjacentHTML('beforeend', grpRow({ name: '', rule: 'exact', n: 1, cats: [] }, grpN++)); },
   'grp-del'(el) { el.closest('.grp').remove(); },
   /* горячие клавиши */
-  'hk-open'(el) { S.hkGrp = el.dataset.id || null; render(); },
-  'hk-mode'(el) { S.hkMode = el.dataset.id; S.hkGrp = null; render(); },
-  'hk-edit'() { if (RO()) return; const { cur } = hkCtx(); if (!cur) return; S.hkd = { id: cur.id, groups: hkCopyGroups(cur.groups), undo: [] }; S.hkGrp = null; render(); },
-  'hk-undo'() { if (S.hkd && S.hkd.undo.length) { S.hkd.groups = JSON.parse(S.hkd.undo.pop()); if (S.hkGrp && !S.hkd.groups.some(g => g.id === S.hkGrp)) S.hkGrp = null; render(); } },
-  'hk-cancel'() {
-    if (!S.hkd.undo.length) { S.hkd = null; render(); return; }
-    openModal({ title: 'Отказаться от правок?', label: 'Отказаться', danger: true, body: '<p class="muted">Всё, что вы изменили в этом режиме с начала настройки, пропадёт. Данные останутся такими, какими были.</p>', save: () => { S.hkd = null; } });
+  'hk-open'(el) { S.hkPath = el.dataset.path ? el.dataset.path.split(',') : []; S.hkPop = null; S.hkPath.forEach(id => { (S.hkOpen = S.hkOpen || {})[id] = true; }); render(); },
+  'hk-fold'(el) { const id = el.dataset.id, o = S.hkOpen = S.hkOpen || {}; o[id] = !(o[id] ?? S.hkPath.includes(id)); render(); },
+  'hk-mode'(el) {
+    const { cur } = hkCtx();
+    if (hkDirty() && el.dataset.id !== cur.id) { toast('Сначала сохраните правки или нажмите «Отменить»'); return; }
+    S.hkMode = el.dataset.id; S.hkPath = []; S.hkPop = null; S.hkd = null; render();
+  },
+  'hk-modes'(el) { S.hkPop = S.hkPop && S.hkPop.k === 'modes' ? null : { k: 'modes', ...hkPopAt(el, false) }; render(); },
+  'hk-tile'(el) { S.hkPop = S.hkPop && S.hkPop.id === el.dataset.id ? null : { k: 'tile', id: el.dataset.id, ...hkPopAt(el, true) }; render(); },
+  'hk-undo'() { if (S.hkd && S.hkd.undo.length) { S.hkd.groups = JSON.parse(S.hkd.undo.pop()); S.hkPop = null; render(); } },
+  'hk-exit'() {
+    const go = () => { S.mtab = S.mtabPrev && S.mtabPrev !== 'keys' ? S.mtabPrev : 'day'; S.hkd = null; S.hkPath = []; S.hkPop = null; };
+    if (hkDirty()) openModal({ title: 'Выйти без сохранения?', label: 'Выйти', danger: true, body: '<p class="muted">Всё, что вы изменили с последнего сохранения, пропадёт. Данные останутся такими, какими были.</p>', save: go });
+    else { go(); render(); }
   },
   'hk-commit'() {
-    const { m, cur } = hkCtx(), d = S.hkd; if (!d) return;
-    if (d.undo.length) { cur.groups = d.groups; logAct(`Режим «${cur.name}»: изменена раскладка кнопок, групп ${d.groups.length}, блюд ${d.groups.reduce((s, g) => s + g.items.length, 0)}`, mScope(m), S.org); toast('Раскладка сохранена'); }
-    S.hkd = null; save(); render();
+    const { m, cur } = hkCtx(), d = S.hkd; if (!d || !d.undo.length) return;
+    let g = 0, n = 0; hkWalk(d.groups, x => { g++; n += x.items.length; });
+    cur.groups = d.groups; S.hkd = { id: cur.id, groups: hkClone(d.groups, false), undo: [] };
+    logAct(`Режим «${cur.name}»: изменена раскладка кнопок, групп ${g}, блюд ${n}`, mScope(m), S.org); toast('Раскладка сохранена'); save(); render();
   },
-  'hk-mode-add'() { const m = menuCtx().m; askName('Новый режим', '', v => { const x = { id: uid('hk'), menu: m.id, name: v, groups: [] }; D.hk.push(x); S.hkMode = x.id; S.hkGrp = null; logAct(`Создан режим кассы «${v}»`, mScope(m), S.org); }); },
-  'hk-mode-ren'() { const { m, cur } = hkCtx(); askName('Название режима', cur.name, v => { cur.name = v; logAct(`Режим кассы переименован в «${v}»`, mScope(m), S.org); }); },
+  'hk-mode-add'() { if (hkDirty()) { toast('Сначала сохраните правки или нажмите «Отменить»'); return; } S.hkPop = null; const m = menuCtx().m; askName('Новый режим', '', v => { const x = { id: uid('hk'), menu: m.id, name: v, groups: [] }; D.hk.push(x); S.hkMode = x.id; S.hkPath = []; logAct(`Создан режим кассы «${v}»`, mScope(m), S.org); }); },
+  'hk-mode-ren'() { S.hkPop = null; const { m, cur } = hkCtx(); askName('Название режима', cur.name, v => { cur.name = v; logAct(`Режим кассы переименован в «${v}»`, mScope(m), S.org); }); },
   'hk-mode-copy'() {
-    const { m, cur } = hkCtx();
-    askName('Копия режима', cur.name + ' (копия)', v => { const x = { id: uid('hk'), menu: m.id, name: v, groups: hkCopyGroups(cur.groups) }; D.hk.push(x); S.hkMode = x.id; S.hkGrp = null; logAct(`Создан режим кассы «${v}» (копия «${cur.name}»)`, mScope(m), S.org); });
+    if (hkDirty()) { toast('Сначала сохраните правки или нажмите «Отменить»'); return; }
+    S.hkPop = null; const { m, cur } = hkCtx();
+    askName('Копия режима', cur.name + ' (копия)', v => { const x = { id: uid('hk'), menu: m.id, name: v, groups: hkClone(cur.groups, true) }; D.hk.push(x); S.hkMode = x.id; S.hkPath = []; logAct(`Создан режим кассы «${v}» (копия «${cur.name}»)`, mScope(m), S.org); });
   },
-  'hk-mode-main'() { const { m, cur } = hkCtx(); D.hk = [cur, ...D.hk.filter(x => x !== cur)]; logAct(`Режим «${cur.name}» включается при входе`, mScope(m), S.org); save(); render(); },
+  'hk-mode-main'() { S.hkPop = null; const { m, cur } = hkCtx(); D.hk = [cur, ...D.hk.filter(x => x !== cur)]; logAct(`Режим «${cur.name}» включается при входе`, mScope(m), S.org); save(); render(); },
   'hk-mode-del'() {
-    const { m, cur } = hkCtx();
+    S.hkPop = null; const { m, cur } = hkCtx();
     openModal({ title: 'Удалить режим «' + cur.name + '»?', label: 'Удалить', danger: true, body: '<p class="muted">Режим пропадёт на кассах этого меню. Блюда останутся.</p>',
-      save: () => { D.hk = D.hk.filter(x => x !== cur); S.hkMode = null; S.hkGrp = null; logAct(`Удалён режим кассы «${cur.name}»`, mScope(m), S.org); } });
+      save: () => { D.hk = D.hk.filter(x => x !== cur); S.hkMode = null; S.hkPath = []; S.hkd = null; logAct(`Удалён режим кассы «${cur.name}»`, mScope(m), S.org); } });
   },
-  'hk-grp-add'() { if (!S.hkd) return; const { m, cur } = hkCtx(); openModal({ title: 'Новая группа в режиме «' + cur.name + '»', sheet: true, body: hkGroupForm({ name: '', items: [], color: HK_COLORS[S.hkd.groups.length % HK_COLORS.length] }, m), save: fd => saveHkGroup(fd, null) }); },
-  'hk-grp-edit'(el) { if (!S.hkd) return; const { m } = hkCtx(), g = S.hkd.groups.find(x => x.id === el.dataset.id); openModal({ title: g.name, sheet: true, body: hkGroupForm(g, m), save: fd => saveHkGroup(fd, g.id) }); },
-  'hk-dish-del'(el) { if (!S.hkd) return; const g = S.hkd.groups.find(x => x.id === el.dataset.id); hkPush(); g.items = g.items.filter(x => x !== el.dataset.dish); render(); },
-  'hk-grp-del'(el) { if (!S.hkd) return; hkPush(); S.hkd.groups = S.hkd.groups.filter(x => x.id !== el.dataset.id); if (S.hkGrp === el.dataset.id) S.hkGrp = null; render(); },
+  'hk-grp-add'() {
+    if (!S.hkd) return; S.hkPop = null; const node = hkNode(S.hkd.groups), list = hkList();
+    if ((S.hkPath.length || 0) >= HK_DEPTH) { toast('Глубже трёх уровней группы не вкладываются'); return; }
+    openModal({ title: node ? `Новая подгруппа в «${node.name}»` : 'Новая группа', body: hkNameForm('', HK_COLORS[list.length % HK_COLORS.length]),
+      save: fd => { const name = String(fd.get('name')).trim(); if (!name) { toast('Введите название группы'); return false; } hkPush(); list.push({ id: uid('hg'), name, color: fd.get('color') || HK_COLORS[list.length % HK_COLORS.length], items: [], kids: [] }); } });
+  },
+  'hk-grp-edit'(el) {
+    if (!S.hkd) return; S.hkPop = null; const g = (hkFind(S.hkd.groups, el.dataset.id) || {}).g; if (!g) return;
+    openModal({ title: 'Переименовать и цвет', body: hkNameForm(g.name, g.color),
+      save: fd => { const name = String(fd.get('name')).trim(); if (!name) { toast('Введите название группы'); return false; } hkPush(); g.name = name; if (fd.get('color')) g.color = fd.get('color'); } });
+  },
+  'hk-grp-dup'(el) {
+    if (!S.hkd) return; S.hkPop = null; const f = hkFind(S.hkd.groups, el.dataset.id); if (!f) return;
+    hkPush(); const [c] = hkClone([f.g], true); c.name += ' (копия)'; f.list.splice(f.list.indexOf(f.g) + 1, 0, c); render();
+  },
+  'hk-grp-move'(el) {
+    if (!S.hkd) return; S.hkPop = null; const f = hkFind(S.hkd.groups, el.dataset.id); if (!f) return;
+    const h = hkHeight(f.g), opts = [['', 'Все группы (верхний уровень)', 0]];
+    hkWalk(S.hkd.groups, (g, d) => { if (g === f.g || hkFind([f.g], g.id)) return; if (d + h <= HK_DEPTH) opts.push([g.id, g.name, d]); });
+    openModal({ title: `Переместить «${f.g.name}»`, body: `<div class="field"><label for="f-to">Куда</label><select class="input" id="f-to" name="to">${opts.map(([id, n, d]) => `<option value="${id}" ${(f.par ? f.par.id : '') === id ? 'selected' : ''}>${'— '.repeat(d)}${esc(n)}</option>`).join('')}</select></div>`,
+      save: fd => {
+        const to = String(fd.get('to')), dest = to ? hkFind(S.hkd.groups, to).g : null; if ((f.par ? f.par.id : '') === to) return;
+        hkPush(); f.list.splice(f.list.indexOf(f.g), 1); (dest ? (dest.kids = dest.kids || []) : S.hkd.groups).push(f.g); if (dest) (S.hkOpen = S.hkOpen || {})[dest.id] = true;
+      } });
+  },
+  'hk-grp-left'(el) { hkShift(el, -1); },
+  'hk-grp-right'(el) { hkShift(el, 1); },
+  'hk-grp-del'(el) { if (!S.hkd) return; S.hkPop = null; const f = hkFind(S.hkd.groups, el.dataset.id); if (!f) return; hkPush(); f.list.splice(f.list.indexOf(f.g), 1); render(); },
+  'hk-dish-del'(el) { if (!S.hkd) return; const g = (hkFind(S.hkd.groups, el.dataset.id) || {}).g; if (!g) return; hkPush(); g.items = g.items.filter(x => x !== el.dataset.dish); render(); },
+  'hk-fromcat'() {
+    if (!S.hkd) return; S.hkPop = null; const { m } = hkCtx(), rows = activeRows(m.id), secs = SECTIONS.filter(s => rows.some(r => r.item.section === s));
+    if (!secs.length) { toast('В меню нет блюд. Сначала добавьте их в «Меню».'); return; }
+    const node = hkNode(S.hkd.groups), list = hkList();
+    openModal({ title: node ? `Собрать подгруппы в «${node.name}»` : 'Собрать группы из меню', label: 'Создать',
+      body: `<p class="muted" style="margin:0 0 12px">Отметьте разделы меню: на каждый появится ${node ? 'подгруппа' : 'группа'} со всеми его блюдами.</p><div class="checks">${secs.map(s => { const n = rows.filter(r => r.item.section === s).length; return `<label class="chk"><input type="checkbox" name="s" value="${esc(s)}" checked><span>${esc(s)}</span><span class="tag">${n}</span></label>`; }).join('')}</div>`,
+      save: fd => {
+        const want = fd.getAll('s'); if (!want.length) { toast('Отметьте хотя бы один раздел'); return false; }
+        hkPush(); let made = 0;
+        want.forEach(s => { if (list.some(g => g.name === s)) return; list.push({ id: uid('hg'), name: s, color: HK_COLORS[list.length % HK_COLORS.length], items: rows.filter(r => r.item.section === s).map(r => r.item.cat), kids: [] }); made++; });
+        if (!made) { S.hkd.undo.pop(); toast('Такие группы здесь уже есть'); }
+      } });
+  },
+  'hk-pick'() {
+    if (!S.hkd) return; S.hkPop = null; const { m } = hkCtx(), node = hkNode(S.hkd.groups);
+    if (!node) { toast('Сначала откройте группу, куда добавлять блюда'); return; }
+    openModal({ title: `Добавить товары в «${node.name}»`, sheet: true, label: 'Добавить', body: hkPickBody(m, node),
+      save: fd => { const add = fd.getAll('d'); if (!add.length) { toast('Отметьте хотя бы одно блюдо'); return false; } hkPush(); node.items.push(...add.filter(id => !node.items.includes(id))); } });
+    pkFilter();
+  },
+  'hk-pks'(el) { document.querySelectorAll('.pks').forEach(b => b.classList.toggle('on', b === el)); pkFilter(); },
+  'hk-pka'() { document.querySelectorAll('.pklist .pk:not([hidden]) input:not(:disabled)').forEach(c => { c.checked = true; }); pkFilter(); },
   'photo-clear'() { $('#f-photo').value = ''; $('#f-prev').innerHTML = ico('photo'); $('#f-file').value = ''; },
 
   /* пользователи */
@@ -1427,7 +1578,7 @@ function findIndex() {
   D.nodes.filter(n => n.org === o).forEach(n => add(n.name, TYPE_LABEL[n.type], chain(n.id).slice(0, -1).map(nameOf).join(' › '), ICON_OF[n.type], n.type === 'kassa' ? 'касса кассы' : '', () => { S.page = S.page === 'reports' ? 'reports' : 'company'; S.node = n.id; }));
   D.cat.filter(c => c.org === o && !c.archived).forEach(c => add(c.name, catTypeName(c.type), 'Справочники › Каталог', 'list', (c.barcodes || []).join(' '), () => { S.page = 'catalog'; S.cview = 'items'; S.cq = c.name; S.ctype = ''; S.cgrp = ''; }));
   D.combos.filter(c => (menuById(c.menu) || {}).org === o).forEach(c => add(c.name, 'Комплекс', menuById(c.menu).name, 'combo', 'бизнес-ланч', () => { S.page = 'company'; S.ctab = 'menu'; S.mtab = 'combo'; S.node = null; S.menu = c.menu; }));
-  D.hk.filter(m => (menuById(m.menu) || {}).org === o).forEach(m => add(m.name, 'Режим касс', menuById(m.menu).name + ' › Горячие клавиши', 'menu', 'кнопки', () => { S.page = 'company'; S.ctab = 'menu'; S.mtab = 'keys'; S.node = null; S.menu = m.menu; S.hkMode = m.id; S.hkGrp = null; }));
+  D.hk.filter(m => (menuById(m.menu) || {}).org === o).forEach(m => add(m.name, 'Режим касс', menuById(m.menu).name + ' › Горячие клавиши', 'menu', 'кнопки', () => { S.page = 'company'; S.ctab = 'menu'; S.mtab = 'keys'; S.node = null; S.menu = m.menu; S.hkMode = m.id; S.hkPath = []; }));
   D.users.filter(u => u.org === o).forEach(u => add(u.name, 'Пользователь', '', 'users', 'кассир сотрудник', () => { S.page = 'users'; S.uTab = 'users'; }));
   D.templates.filter(t => t.org === o).forEach(t => add(t.name, 'Шаблон кассы', '', 'tpl', '', () => { S.page = 'company'; S.ctab = 'tpls'; }));
   return out;
@@ -1456,6 +1607,8 @@ function findGo(e) { closeModal(); e.go(); render(); }
 /* ---------- события ---------- */
 document.addEventListener('click', e => {
   if (e.target.classList.contains('veil')) { closeModal(); return; }
+  if (S.hkPop && !e.target.closest('.hkpop,[data-pop]')) { S.hkPop = null; if (!e.target.closest('[data-act]')) render(); }
+  if (S.profOpen && !e.target.closest('.prof')) { S.profOpen = false; render(); }
   if (S.orgOpen && !e.target.closest('.flyout') && !e.target.closest('[data-act="orgmenu"]')) { S.orgOpen = false; render(); }
   const el = e.target.closest('[data-act]');
   if (!el || !A[el.dataset.act]) return;
@@ -1481,6 +1634,7 @@ document.addEventListener('change', e => {
 document.addEventListener('change', e => {
   const k = e.target.dataset.chg; if (!k) return;
   S[k] = e.target.type === 'checkbox' ? e.target.checked : e.target.value;
+  if (k === 'as') S.profOpen = false;
   if (k === 'pFrom' || k === 'pTo') { if (isRange(S.period)) { const [a, b] = S.period.split('..'); S.pFrom = S.pFrom || a; S.pTo = S.pTo || b; } if (S.pFrom && S.pTo) S.period = S.pFrom + '..' + S.pTo; }
   render();
 });
@@ -1488,8 +1642,9 @@ document.addEventListener('change', e => {
   const k = e.target.dataset.rsd; if (!k || !S.rsd) return;
   S.rsd[k] = e.target.type === 'checkbox' ? e.target.checked : e.target.value; RS_KEEP = true; render();
 });
+document.addEventListener('change', e => { if (e.target.closest && e.target.closest('.pklist')) pkFilter(); });
 document.addEventListener('submit', e => { if (e.target.id === 'mform') { e.preventDefault(); submitModal(); } });
-document.addEventListener('input', e => { if (e.target.id === 'find-q') findShow(); if (e.target.matches('textarea.input')) grow(e.target); });
+document.addEventListener('input', e => { if (e.target.id === 'pk-q') pkFilter(); if (e.target.id === 'find-q') findShow(); if (e.target.matches('textarea.input')) grow(e.target); });
 document.addEventListener('keydown', e => {
   if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); openFind(); return; }
   if ($('#find-q')) {
@@ -1497,7 +1652,9 @@ document.addEventListener('keydown', e => {
     if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); if (n) { FIND.on = (FIND.on + (e.key === 'ArrowDown' ? 1 : n - 1)) % n; findPaint(); } return; }
     if (e.key === 'Enter') { e.preventDefault(); if (FIND.shown[FIND.on]) findGo(FIND.shown[FIND.on]); return; }
   }
-  if (e.key === 'Escape') { if ($('#modal').firstChild) closeModal(); else if (S.orgOpen) { S.orgOpen = false; render(); } }
+  if (e.key === 'Escape') { if ($('#modal').firstChild) closeModal(); else if (S.profOpen) { S.profOpen = false; render(); } else if (S.orgOpen) { S.orgOpen = false; render(); } else if (hkOn()) { if (S.hkPop) { S.hkPop = null; render(); } else A['hk-exit'](); } }
+  if (e.key === 'Enter' && e.target.id === 'pk-q') { e.preventDefault(); return; } /* поиск в окне блюд: Enter не отправляет форму */
+  if ((e.key === 'Enter' || e.key === ' ') && e.target.matches && e.target.matches('.hkt[role=button]')) { e.preventDefault(); e.target.click(); return; }
   if (e.key === 'Enter' && $('#mform') && e.target.matches('#mform input:not([type=checkbox])')) { e.preventDefault(); if (e.target.id === 'f-bcnew') A['bc-add'](); else submitModal(); }
 });
 

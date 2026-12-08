@@ -59,21 +59,22 @@ function render() {
   if (!hkOn()) { S.hkd = null; S.hkPop = null; }
   const page = PAGES.find(p => p[0] === S.page) || PAGES[0];
   const ft = $('.ctree'), fs = ft ? ft.scrollTop : 0, keep = RS_KEEP ? [($('.content') || {}).scrollTop, ($('.rslist') || {}).scrollTop] : null; RS_KEEP = false;
-  const hg = $('.hkw-grid'), ht = $('.hkw-tree'), hgs = hg ? hg.scrollTop : 0, hgp = hg ? hg.dataset.p : '', hts = ht ? ht.scrollTop : 0;
+  const hg = $('.hk-grid'), ht = $('.hk-tree'), hgs = hg ? hg.scrollTop : 0, hgp = hg ? hg.dataset.p : '', hts = ht ? ht.scrollTop : 0;
   $('#app').innerHTML = `<div class="app${RO() ? ' ro' : ''}"${hkOn() ? ' inert' : ''}>${sidebar()}<div class="main"><div class="top"><strong class="ttl">${page[1]}</strong><span class="grow"></span><span class="chip">${ico('info', 'x')} Тестовая версия · данные демонстрационные</span>${RO() ? `<span class="chip ro">${ico('eye', 'x')} Только просмотр</span>` : ''}${profile()}</div><div class="content">${withHelp(pageHtml())}</div></div></div>${flyout()}${hkWin()}`;
   const f2 = $('.ctree'); if (f2) f2.scrollTop = fs;
-  const g2 = $('.hkw-grid'), t2 = $('.hkw-tree'); if (g2 && g2.dataset.p === hgp) g2.scrollTop = hgs; if (t2) t2.scrollTop = hts;
+  const g2 = $('.hk-grid'), t2 = $('.hk-tree'); if (g2 && g2.dataset.p === hgp) g2.scrollTop = hgs; if (t2) t2.scrollTop = hts;
+  hkFitIcons();
   if (keep) { if ($('.content') && keep[0]) $('.content').scrollTop = keep[0]; if ($('.rslist') && keep[1]) $('.rslist').scrollTop = keep[1]; }
   saveUI();
 }
 
-/* Профиль справа сверху: кто вы, «Работать как» (демо), профиль и уведомления, подсказки, выход */
+/* Профиль справа сверху: кто вы, профиль и уведомления, подсказки, выход */
 const NOTIFS = [['offline', 'Нет связи с кассой'], ['sec', 'Подозрительные операции на кассах'], ['resched', 'Переоценка вступила в силу'], ['edit', 'Изменения в меню и справочниках']];
 function profile() {
   const s = staffNow(), r = roleNow();
-  return `<div class="me"><button class="pbtn${S.profOpen ? 'open' : ''}" data-act="me" aria-haspopup="menu" aria-expanded="${!!S.profOpen}" title="Профиль"><span class="av">${esc((s.name.trim()[0] || '?').toUpperCase())}</span><span class="pn">${esc(s.name)}</span>${ico('chev')}</button>${S.profOpen ? `<div class="profmenu" role="menu">
-    <div class="pm-h"><span class="av big">${esc((s.name.trim()[0] || '?').toUpperCase())}</span><div><b>${esc(s.name)}</b><span class="muted sm">${esc(r.name)}</span></div></div>
-    <div class="pm-as"><label for="as-sel">Работать как <span class="muted sm">(для показа)</span></label><select class="input" id="as-sel" data-chg="as">${D.staff.map(x => `<option value="${x.id}" ${x.id === s.id ? 'selected' : ''}>${esc(x.name)}</option>`).join('')}</select></div>
+  const ini = (s.name.trim().split(/\s+/).slice(0, 2).map(w => w[0]).join('') || '?').toUpperCase();
+  return `<div class="me"><button class="pbtn${S.profOpen ? ' open' : ''}" data-act="me" aria-haspopup="menu" aria-expanded="${!!S.profOpen}" title="Профиль"><span class="av">${esc(ini)}</span><span class="pn"><b>${esc(s.name)}</b><small>${esc(r.name)}</small></span>${ico('chev')}</button>${S.profOpen ? `<div class="profmenu" role="menu">
+    <div class="pm-h"><span class="av big">${esc(ini)}</span><div><b>${esc(s.name)}</b><span class="muted sm">${esc(r.name)}</span></div></div>
     <button class="pm-i" role="menuitem" data-act="me-edit">${ico('user')}Профиль и уведомления</button>
     <button class="pm-i" role="menuitem" data-act="me-hints">${ico('info')}Показать подсказки</button>
     <button class="pm-i out" role="menuitem" data-act="me-out">${ico('out')}Выйти</button></div>` : ''}</div>`;
@@ -84,7 +85,7 @@ const HINTS = [
   ['Меню', 'Слева разделы меню, справа позиции. Галочка «В продаже» снимает позицию с кассы, не удаляя её. Кнопка «Добавить позицию» открывает справочник с группами: отметьте нужное и добавьте всё сразу.'],
   ['Горячие клавиши', 'Откроется окно размером с экран кассы. Слева группы, посередине плитки. Меняйте и нажмите «Сохранить». «Выйти» вернёт всё как было.'],
   ['Поиск по сайту', 'Нажмите Ctrl+K или кнопку «Навигация по сайту» внизу слева: найдёт раздел, кассу, блюдо, человека.'],
-  ['Права', 'Если у вас «Только просмотр», кнопки изменений скрыты. Демонстрация ролей: «Работать как» в меню профиля.']];
+  ['Права', 'Если у вас «Только просмотр», кнопки изменений скрыты.']];
 
 function sidebar() {
   const light = document.documentElement.dataset.theme === 'light';
@@ -595,11 +596,12 @@ function menuCtx() {
 }
 function menuBar({ sc, ms, m }) {
   const onK = typeOf(sc) === 'kassa', own = onK ? menuOf(sc) : null;
-  const seg = ms.length ? `<div class="seg">${ms.map(x => `<button class="${x === m ? 'on' : ''}" data-act="tab" data-key="menu" data-id="${x.id}">${esc(x.name)}${menuKassas(x).length ? '' : ' <span class="muted sm">· нигде</span>'}</button>`).join('')}</div>` : '<span class="muted">Меню ещё нет</span>';
+  /* свёрнуто виден один выбранный пункт; список всех меню открывается по нажатию */
+  const seg = ms.length ? `<div class="mdd"><button class="mdd-b${S.menuDd ? ' open' : ''}" data-act="menu-dd" aria-haspopup="listbox" aria-expanded="${!!S.menuDd}">${ico('menu')}<b>${esc(m.name)}</b>${ico('chev')}</button>${S.menuDd ? `<div class="mdd-l" role="listbox">${ms.map(x => `<button class="mdd-i${x === m ? ' on' : ''}" role="option" aria-selected="${x === m}" data-act="menu-pick" data-id="${x.id}"><span>${esc(x.name)}</span><em>${menuKassas(x).length ? kassaWord(menuKassas(x).length) : 'нигде'}</em>${x === m ? ico('check') : ''}</button>`).join('')}</div>` : ''}</div>` : '<span class="muted">Меню ещё нет</span>';
   let info = '';
   if (m) {
     const n = menuKassas(m).length;
-    info = `<div class="mb-in"><b class="mb-nm">${esc(m.name)}</b><button class="btn lnk" data-act="menu-where" data-tip="Где применено: открыть список мест">${ico('tree')}${n ? `Действует на ${kassaWord(n)}` : 'Нигде не применено'}</button>
+    info = `<div class="mb-in"><button class="btn lnk" data-act="menu-where" data-tip="Где применено: открыть список мест">${ico('tree')}${n ? `Действует на ${kassaWord(n)}` : 'Нигде не применено'}</button>
       <div class="mb-a"><button class="ibtn" data-act="menu-ren" data-tip="Переименовать" aria-label="Переименовать меню">${ico('pencil')}</button><button class="ibtn" data-act="menu-copy" data-tip="Копия меню" aria-label="Копия меню">${ico('copy')}</button><button class="ibtn bad" data-act="menu-del" data-tip="Удалить меню" aria-label="Удалить меню">${ico('trash')}</button></div></div>`;
   }
   const kinfo = onK ? `<div class="mb-k"><span>Касса «${esc(nameOf(sc))}»: ${own ? `работает по меню «${esc(own.name)}»${own === m ? '' : ', вы смотрите другое'}` : 'меню не назначено'}.</span><button class="btn sm" data-act="menu-set" data-id="${sc}">${own ? 'Сменить меню кассы' : 'Назначить меню'}</button></div>` : '';
@@ -618,9 +620,9 @@ function mDay(m) {
   const body = rows.map(r => {
     const it = r.item;
     let h = '';
-    if (it.section !== sect) { sect = it.section; const n = rows.filter(x => x.item.section === sect).length; h = `<tr class="sect"><td colspan="4"><span>${esc(sect)}</span><em>${n}</em><button class="ibtn sadd" data-act="item-add" data-s="${esc(sect)}" title="Добавить в «${esc(sect)}»" aria-label="Добавить в «${esc(sect)}»">${ico('plus')}</button></td></tr>`; }
+    if (it.section !== sect) { const first = !sect; sect = it.section; const n = rows.filter(x => x.item.section === sect).length; h = `${first ? '' : '<tr class="gap"><td colspan="4"></td></tr>'}<tr class="sect"><td colspan="4"><span>${esc(sect)}</span><em>${n}</em><button class="ibtn sadd" data-act="item-add" data-s="${esc(sect)}" title="Добавить в «${esc(sect)}»" aria-label="Добавить в «${esc(sect)}»">${ico('plus')}</button></td></tr>`; }
     const c = catById(it.cat) || { unit: '' }, mult = it.coef !== 1 ? ` <span class="muted sm">× ${it.coef.toLocaleString('ru-RU')} ${esc(c.unit)}</span>` : '';
-    return h + `<tr class="${it.off ? 'off' : ''}"><td>${esc(itemName(it))}${mult}${it.price != null ? ' <span class="tag w">своя цена</span>' : ''}${it.off ? ' <span class="tag n">не продаётся</span>' : ''}</td><td class="r num"><b>${rub(r.price)}</b></td>
+    return h + `<tr class="in${it.off ? ' off' : ''}"><td>${esc(itemName(it))}${mult}${it.price != null ? ' <span class="tag w">своя цена</span>' : ''}${it.off ? ' <span class="tag n">не продаётся</span>' : ''}</td><td class="r num"><b>${rub(r.price)}</b></td>
       <td class="tg"><button class="ck ${it.off ? '' : 'on'}" role="checkbox" aria-checked="${!it.off}" aria-label="В продаже: ${esc(itemName(it))}" data-tip="${it.off ? 'Вернуть в продажу' : 'Снять с продажи'}" data-act="item-toggle" data-id="${it.id}"><i>${ico('check')}</i></button></td>
       <td class="acts"><button class="ibtn" data-act="item-edit" data-id="${it.id}" title="Изменить">${ico('pencil')}</button><button class="ibtn bad" data-act="item-del" data-id="${it.id}" title="Убрать из меню">${ico('trash')}</button></td></tr>`;
   }).join('');
@@ -737,29 +739,23 @@ function hkWin() {
   const node = hkNode(groups), path = S.hkPath, open = S.hkOpen = S.hkOpen || {};
   const inMenu = new Map(activeRows(m.id).map(r => [r.item.cat, r]));
   const total = groups.reduce((s, g) => s + hkCnt(g), 0);
-  const trow = (g, d, trail, i) => {
+  /* дерево слева: строки как в кассе (значок-перетаскивание, стрелка, папка/квадрат цвета группы, название, число) */
+  const trow = (g, lvl, trail, i) => {
     const kids = g.kids || [], p = [...trail, g.id], on = path.join() === p.join(), isOpen = open[g.id] ?? path.includes(g.id);
-    return `<div class="hktn ${on ? 'on' : ''}" style="--d:${d};--c:${hkColor(g, i)}"><button class="hkfold ${kids.length ? '' : 'none'} ${isOpen ? '' : 'shut'}" data-act="hk-fold" data-id="${g.id}" aria-label="Свернуть или развернуть">${ico('chev')}</button>
-      <button class="hktr" data-act="hk-open" data-path="${p.join(',')}">${kids.length ? ico('folder') : '<i></i>'}<span class="nm">${esc(g.name)}</span><span class="cn">${hkCnt(g)}</span></button></div>` + (kids.length && isOpen ? kids.map((k, j) => trow(k, d + 1, p, j)).join('') : '');
+    return `<div class="tr ${on ? 'on' : ''}" data-act="hk-open" data-path="${p.join(',')}" style="padding-left:${10 + lvl * 18}px;--c:${hkColor(g, i)}"><span class="grip">${ico('grip')}</span><span class="chv ${kids.length ? (isOpen ? 'open' : '') : 'leaf'}" data-act="hk-fold" data-id="${g.id}">${ico('chev')}</span>${lvl === 1 ? `<span class="fi">${ico('folder')}</span>` : '<span class="cd"></span>'}<span class="nm">${esc(g.name)}</span><span class="cnt">${hkCnt(g)}</span></div>` + (kids.length && isOpen ? kids.map((k, j) => trow(k, lvl + 1, p, j)).join('') : '');
   };
-  const tree = `<div class="hktn root ${path.length ? '' : 'on'}" style="--d:0"><span class="hkfold none"></span><button class="hktr" data-act="hk-open" data-path="">${ico('key')}<span class="nm">Все группы</span><span class="cn">${total}</span></button></div>` + groups.map((g, i) => trow(g, 0, [], i)).join('');
-  /* путь-крошки */
-  const crumbs = [`<button class="${path.length ? '' : 'on'}" data-act="hk-open" data-path="">Все группы</button>`];
-  path.forEach((id, i) => { const g = hkFind(groups, id).g; crumbs.push(ico('chev', 'sep') + `<button class="${i === path.length - 1 ? 'on' : ''}" data-act="hk-open" data-path="${path.slice(0, i + 1).join(',')}">${esc(g.name)}</button>`); });
+  const tree = `<div class="tr ${path.length ? '' : 'on'}" data-act="hk-open" data-path="" style="padding-left:10px"><span class="grip" style="visibility:hidden">${ico('grip')}</span><span class="cd" style="--c:var(--acc)"></span><span class="nm">Все группы</span><span class="cnt">${groups.length}</span></div>` + groups.map((g, i) => trow(g, 1, [], i)).join('');
+  /* лента внутри группы: «назад» и группы первого уровня */
+  const ribbon = path.length ? `<div class="ribbon"><button class="rb-back" data-act="hk-open" data-path="${path.slice(0, -1).join(',')}" title="Назад на один шаг" aria-label="Назад">${ico('back')}</button><div class="rb-list">${groups.map((g, i) => `<button class="rb ${g.id === path[0] ? 'on' : ''}" data-act="hk-open" data-path="${g.id}" style="--c:${hkColor(g, i)}"><i></i><span>${esc(g.name)}</span></button>`).join('')}</div></div>` : '';
   /* плитки */
   const list = node ? (node.kids || []) : groups, items = node ? node.items : [];
-  const dots = (a, id, t) => ed ? `<button class="ibtn more" data-act="${a}" data-id="${id}" data-pop title="${t}" aria-label="${t}">${ico('dots')}</button>` : '';
-  let tiles = list.map((g, i) => {
-    const n = hkCnt(g), k = (g.kids || []).length;
-    return `<div class="hkt group ${ed ? 'edit' : ''}" role="button" tabindex="0" style="--c:${hkColor(g, i)}" ${ed ? 'draggable="true" data-hkdrag="g"' : ''} data-id="${g.id}" data-act="hk-open" data-path="${[...path, g.id].join(',')}">
-      <span class="gi">${ico('folder')}</span><span class="nm">${esc(g.name)}</span><span class="bot"><span class="cn">${n} ${plural(n, 'блюдо', 'блюда', 'блюд')}${k ? ` · ${k} ${plural(k, 'подгруппа', 'подгруппы', 'подгрупп')}` : ''}</span></span>${dots('hk-tile', g.id, 'Действия с группой')}</div>`;
-  }).join('') + items.map(id => {
+  const dots = (a, id, t) => ed ? `<span class="em" data-act="${a}" data-id="${id}" data-pop title="${t}" role="button" aria-label="${t}">${ico('dots')}</span>` : '';
+  let tiles = list.map((g, i) => `<div class="hkt group ${ed ? 'edit' : ''}" role="button" tabindex="0" style="--c:${hkColor(g, i)}" ${ed ? 'draggable="true" data-hkdrag="g"' : ''} data-id="${g.id}" data-act="hk-open" data-path="${[...path, g.id].join(',')}">${dots('hk-tile', g.id, 'Действия с группой')}<span class="gi">${ico('folder')}</span><span class="nm">${esc(g.name)}</span></div>`).join('') + items.map(id => {
     const r = inMenu.get(id), c = catById(id);
-    return `<div class="hkt dish ${r ? '' : 'off'} ${ed ? 'edit' : ''}" ${ed ? `draggable="true" data-hkdrag="d" data-id="${id}"` : ''}><span class="nm">${esc(r ? itemName(r.item) : c ? c.name : '—')}</span><span class="bot">${r ? `<span class="pr num">${rub(r.price)}</span>` : '<span class="cn">не продаётся</span>'}${ed ? `<span class="hkt-b"><button class="ibtn bad" data-act="hk-dish-del" data-id="${node.id}" data-dish="${id}" title="Убрать из группы" aria-label="Убрать из группы">${ico('trash')}</button></span>` : ''}</span></div>`;
+    const em = ed ? `<span class="em" data-act="hk-dish-del" data-id="${node.id}" data-dish="${id}" title="Убрать из группы" role="button" aria-label="Убрать из группы">${ico('trash')}</span>` : '';
+    return `<div class="hkt dish ${r ? '' : 'off'} ${ed ? 'edit' : ''}" ${ed ? `draggable="true" data-hkdrag="d" data-id="${id}"` : ''}>${em}<span class="nm">${esc(r ? itemName(r.item) : c ? c.name : '—')}</span><span class="bot">${r ? `<span class="pr num">${rub(r.price)}</span>` : '<span class="off-tag">не продаётся</span>'}</span></div>`;
   }).join('');
-  /* как на кассе: в конце сетки плитки «Добавить группу» и «Добавить товар» (товар — только внутри группы) */
-  if (ed) tiles += (path.length < HK_DEPTH ? `<button class="hkt add" data-act="hk-grp-add">${ico('plus')}<b>Добавить группу</b></button>` : '') + (node ? `<button class="hkt add" data-act="hk-pick">${ico('plus')}<b>Добавить товар</b></button>` : '');
-  if (!tiles) tiles = `<div class="hkempty">${ico('folder')}<b>${node ? 'В группе пока пусто' : cur ? 'Кнопок пока нет' : 'Режимов пока нет'}</b><span>${ro ? 'Правки вам не разрешены.' : !cur ? 'Откройте список режимов вверху и добавьте первый.' : 'Добавьте группу или соберите группы из разделов меню.'}</span></div>`;
+  if (!tiles) tiles = `<div class="hk-empty">${ico('folder')}<div class="t">${node ? 'В этой группе пока пусто' : cur ? 'Витрина пуста' : 'Режимов пока нет'}</div><div class="h">${ro ? 'Правки вам не разрешены.' : !cur ? 'Откройте список режимов вверху и добавьте первый.' : 'Добавьте блюда из каталога или создайте подгруппу. Быстрее всего — «Собрать из групп»: готовые группы появятся за один шаг.'}</div></div>`;
   /* всплывающие меню: в координатах окна, окно может быть уменьшено */
   let pop = '';
   const P = S.hkPop;
@@ -772,16 +768,18 @@ function hkWin() {
   }
   const k = hkFit(), dirty = hkDirty(), below = path.length < HK_DEPTH;
   return `<div class="hkwin-veil"><div class="hkwin" style="transform:scale(${k})" role="dialog" aria-label="Горячие клавиши">
-    <div class="hkw-h"><span class="hkw-logo">${ico('key')}</span><div class="hkw-t"><b>Горячие клавиши</b><span>Меню «${esc(m.name)}» · так выглядит экран кассы${ro ? ' · только просмотр' : ''}</span></div><span class="grow"></span>
-      ${dirty ? '<span class="tag w">Есть несохранённые правки</span>' : ''}
-      ${ed ? `<button class="btn" data-act="hk-undo" ${dirty ? '' : 'disabled'}>${ico('undo')}Отменить</button>` : ''}<button class="btn" data-act="hk-exit">${ico('close')}Выйти</button>${ed ? `<button class="btn p" data-act="hk-commit" ${dirty ? '' : 'disabled'}>${ico('check')}Сохранить</button>` : ''}</div>
-    <div class="hkw-body"><aside class="hkw-tree" aria-label="Структура кнопок">${tree}</aside>
-      <section class="hkw-main"><div class="hkw-bar"><button class="hkchip" data-act="hk-modes" data-pop aria-haspopup="menu">${ico('key')}<span>${cur ? esc(cur.name) : 'Нет режимов'}</span>${ico('chev')}</button><span class="grow"></span>
-        ${ed ? `<button class="btn" data-act="hk-fromcat" ${below ? '' : 'disabled'}>Собрать из групп</button>` : ''}</div>
-        <div class="hkcr">${crumbs.join('')}</div>
-        <div class="hkw-grid" data-p="${path.join()}">${tiles}</div>
-        <div class="hkw-foot">${ed ? 'Перетаскивайте плитки, чтобы поменять порядок. «⋯» на группе: переименовать, переместить, удалить. Всё можно отменить кнопкой «Отменить».' : 'Здесь можно только смотреть.'}</div></section></div>
+    <header class="hk-top"><div class="ti">${ico('grip')}</div><h2>Горячие клавиши</h2><div class="sub">${ro ? 'Только просмотр.<br>Правки вам не разрешены' : 'Режим настройки.<br>Изменения применятся после сохранения'}</div><div class="grow"></div>
+      ${ed ? `<button class="hkb gh" data-act="hk-undo" ${dirty ? '' : 'disabled'}>${ico('undo')}Отменить</button>` : ''}<button class="hkb gh" data-act="hk-exit">Выйти</button>${ed ? `<button class="hkb pri" data-act="hk-commit" ${dirty ? '' : 'disabled'}>Сохранить</button>` : ''}</header>
+    <div class="hk-body"><aside class="hk-tree" aria-label="Структура кнопок"><div class="tl">${tree}</div></aside>
+      <main class="hk-main"><div class="hk-head"><div class="hk-bar"><button class="mode-btn" data-act="hk-modes" data-pop aria-haspopup="menu" title="Режимы горячих клавиш"><span class="mn">${cur ? esc(cur.name) : 'Нет режимов'}</span>${ico('chev')}</button>
+        ${ed ? `<button class="hkb" data-act="hk-fromcat" ${below ? '' : 'disabled'}>${ico('magic')}Собрать из групп</button><button class="hkb" data-act="hk-grp-add" ${below ? '' : `disabled title="Глубже ${HK_DEPTH} уровней кассиру неудобно — добавьте сюда товары"`}>${ico('folder-plus')}${path.length ? 'Добавить подгруппу' : 'Добавить группу'}</button><button class="hkb pri" data-act="hk-pick" ${node ? '' : 'disabled'}>${ico('plus')}Добавить товары</button>` : ''}</div>
+        ${path.length ? ribbon : '<div class="mode-row"></div>'}</div>
+        <div class="hk-grid" data-p="${path.join()}">${tiles}</div></main></div>
     ${pop}</div></div>`;
+}
+/* как fitGroupIcons в кассе: плитку растянули соседи — значок растёт вместе с ней (offsetHeight: окно может быть уменьшено transform) */
+function hkFitIcons() {
+  document.querySelectorAll('.hkt.group').forEach(t => { t.style.removeProperty('--gi'); const g = Math.min(36, Math.max(24, Math.round(t.offsetHeight * 0.28))); if (g > 24) t.style.setProperty('--gi', g + 'px'); });
 }
 /* окно уменьшается целиком, пока экран меньше 1024×768, и ничего не перекраивается */
 addEventListener('resize', () => { const w = $('.hkwin'); if (w) w.style.transform = `scale(${hkFit()})`; });
@@ -1038,10 +1036,24 @@ const PERIODS = [['today', 'Сегодня'], ['yesterday', 'Вчера'], ['wee
 const dmyShort = s => s.split('-').reverse().join('.');
 const periodName = p => isRange(p) ? p.split('..').sort().map(dmyShort).join(' — ') : (PERIODS.find(x => x[0] === p) || PERIODS[0])[1];
 /* Один и тот же выбор периода на всех страницах: быстрые кнопки и свой период по календарю */
+const MONTHS = ['Январь', 'Февраль', 'Март', 'Апрель', 'Май', 'Июнь', 'Июль', 'Август', 'Сентябрь', 'Октябрь', 'Ноябрь', 'Декабрь'];
+/* календарь: первое нажатие ставит начало (календарь остаётся), второе — конец; период между ними выделяется */
+function calHtml() {
+  const [y, mo] = (S.calM || ymd(new Date()).slice(0, 7)).split('-').map(Number), first = new Date(y, mo - 1, 1), lead = (first.getDay() + 6) % 7, days = new Date(y, mo, 0).getDate();
+  const [a, b] = S.calA ? [S.calA, S.calA] : isRange(S.period) ? S.period.split('..') : ['', ''], tod = ymd(new Date());
+  let cells = '<i></i>'.repeat(lead);
+  for (let d = 1; d <= days; d++) {
+    const id = `${y}-${String(mo).padStart(2, '0')}-${String(d).padStart(2, '0')}`, ed = id === a || id === b, mid = a && b && id > a && id < b;
+    cells += `<button type="button" class="cd${ed ? ' ed' : ''}${mid ? ' mid' : ''}${id === a && b !== a ? ' s' : ''}${id === b && b !== a ? ' e' : ''}${id === tod ? ' td' : ''}" data-act="cal-day" data-id="${id}">${d}</button>`;
+  }
+  return `<div class="cal" role="dialog" aria-label="Выбор периода"><div class="cal-h"><button type="button" class="ibtn l" data-act="cal-mon" data-d="-1" aria-label="Прошлый месяц">${ico('chev')}</button><b>${MONTHS[mo - 1]} ${y}</b><button type="button" class="ibtn r" data-act="cal-mon" data-d="1" aria-label="Следующий месяц">${ico('chev')}</button></div>
+    <div class="cal-w">${['Пн', 'Вт', 'Ср', 'Чт', 'Пт', 'Сб', 'Вс'].map(x => `<span>${x}</span>`).join('')}</div><div class="cal-g">${cells}</div>
+    <div class="cal-f muted sm">${S.calA ? `Начало: ${dmyShort(S.calA)}. Выберите конец периода.` : 'Выберите первую дату, затем последнюю.'}</div></div>`;
+}
 function periodBar() {
-  const [f, t] = isRange(S.period) ? S.period.split('..') : [S.pFrom || '', S.pTo || ''];
+  const rng = isRange(S.period);
   return `<div class="pbar"><div class="seg">${PERIODS.map(([id, l]) => `<button class="${S.period === id ? 'on' : ''}" data-act="period" data-id="${id}">${l}</button>`).join('')}</div>
-    <div class="prange ${isRange(S.period) ? 'on' : ''}"><label for="p-from">С</label><input class="input sm" id="p-from" type="date" data-chg="pFrom" value="${esc(f)}"><label for="p-to">по</label><input class="input sm" id="p-to" type="date" data-chg="pTo" value="${esc(t)}"></div></div>`;
+    <div class="calw"><button class="btn calb${rng ? ' on' : ''}${S.calOpen ? ' open' : ''}" data-act="cal-open" aria-haspopup="dialog" aria-expanded="${!!S.calOpen}">${ico('calendar')}${rng ? esc(periodName(S.period)) : 'Свой период'}</button>${S.calOpen ? calHtml() : ''}</div></div>`;
 }
 /* выбранные места в отчётах: берутся только из мест на один уровень ниже текущего */
 function selNow() { const sc = scope(); if (typeOf(sc) === 'kassa') return []; const ids = children(sc).map(c => c.id); return (S.sel || []).filter(id => ids.includes(id)); }
@@ -1114,6 +1126,8 @@ const A = {
   help() { openModal({ title: `Справка: ${$('.ph h1')?.textContent || ''}`, body: HELP.map(t => `<p class="hp">${t}</p>`).join(''), always: true, cancel: 'Закрыть' }); },
   pick(el) { const id = el.dataset.id; S.sel = []; S.node = id === S.org ? null : id; S.orgOpen = false; render(); },
   tab(el) { S[el.dataset.key] = el.dataset.id; render(); },
+  'menu-dd'() { S.menuDd = !S.menuDd; render(); },
+  'menu-pick'(el) { S.menuDd = false; if (S.menu !== el.dataset.id) { S.menu = el.dataset.id; S.hkMode = null; S.hkPath = []; } render(); },
   up() { const p = nodeById(S.node)?.parent; S.node = !p || p === S.org ? null : p; render(); },
   goto(el) { const t = el.dataset.tab; S.page = 'company'; S.ctab = t === 'templates' ? 'tpls' : t; if (t === 'menu') { S.mtab = 'day'; if (el.dataset.id) S.menu = el.dataset.id; } render(); },
   'eq-toggle'(el) {
@@ -1136,7 +1150,14 @@ const A = {
   },
   theme() { const l = document.documentElement.dataset.theme === 'light'; if (l) delete document.documentElement.dataset.theme; else document.documentElement.dataset.theme = 'light'; try { localStorage.setItem('asoft-mgr-theme', l ? 'dark' : 'light'); } catch (_) {} render(); },
   reset() { openModal({ title: 'Сбросить демо-данные?', body: '<p class="muted">Все ваши правки в этой тестовой версии пропадут, вернётся исходный набор.</p>', label: 'Сбросить', danger: true, save: () => { resetData(); S.org = D.orgs[0].id; S.node = null; } }); },
-  period(el) { S.period = el.dataset.id; S.pFrom = S.pTo = ''; render(); },
+  period(el) { S.period = el.dataset.id; S.calOpen = false; S.calA = ''; render(); },
+  'cal-open'() { S.calOpen = !S.calOpen; S.calA = ''; if (S.calOpen) S.calM = (isRange(S.period) ? S.period.split('..')[1] : ymd(new Date())).slice(0, 7); render(); },
+  'cal-mon'(el) { const [y, m] = S.calM.split('-').map(Number), d = new Date(y, m - 1 + Number(el.dataset.d), 1); S.calM = ymd(d).slice(0, 7); render(); },
+  'cal-day'(el) {
+    const id = el.dataset.id;
+    if (!S.calA) { S.calA = id; render(); return; }
+    S.period = [S.calA, id].sort().join('..'); S.calA = ''; S.calOpen = false; render();
+  },
   psel(el) { const id = el.dataset.id; S.sel = !id ? [] : selNow().includes(id) ? selNow().filter(x => x !== id) : [...selNow(), id]; render(); },
   utab(el) { S.uTab = el.dataset.id; render(); },
 
@@ -1616,6 +1637,8 @@ document.addEventListener('click', e => {
   if (e.target.classList.contains('veil')) { closeModal(); return; }
   if (S.hkPop && !e.target.closest('.hkpop,[data-pop]')) { S.hkPop = null; if (!e.target.closest('[data-act]')) render(); }
   if (S.profOpen && !e.target.closest('.me')) { S.profOpen = false; render(); }
+  if (S.menuDd && !e.target.closest('.mdd')) { S.menuDd = false; render(); }
+  if (S.calOpen && !e.target.closest('.calw')) { S.calOpen = false; S.calA = ''; render(); }
   if (S.orgOpen && !e.target.closest('.flyout') && !e.target.closest('[data-act="orgmenu"]')) { S.orgOpen = false; render(); }
   const el = e.target.closest('[data-act]');
   if (!el || !A[el.dataset.act]) return;
@@ -1623,6 +1646,12 @@ document.addEventListener('click', e => {
   /* только просмотр: действие может открыть окно или перейти, но данные менять не вправе; если изменило, откатываем */
   const snap = JSON.stringify(D); A[el.dataset.act](el);
   if (JSON.stringify(D) !== snap) { D = JSON.parse(snap); save(); render(); toast('Только просмотр: правка этого раздела вам не разрешена'); }
+});
+/* пока выбрана первая дата, период тянется за курсором */
+document.addEventListener('mouseover', e => {
+  const d = e.target.closest && e.target.closest('.cal .cd'); if (!S.calA || !d) return;
+  const [lo, hi] = [S.calA, d.dataset.id].sort();
+  document.querySelectorAll('.cal .cd').forEach(x => { const id = x.dataset.id; x.classList.toggle('mid', id > lo && id < hi); x.classList.toggle('s', id === lo && lo !== hi); x.classList.toggle('e', id === hi && lo !== hi); });
 });
 /* фото позиции: уменьшаем до 240 px по длинной стороне и храним как JPEG прямо в данных */
 document.addEventListener('change', e => {
@@ -1641,8 +1670,6 @@ document.addEventListener('change', e => {
 document.addEventListener('change', e => {
   const k = e.target.dataset.chg; if (!k) return;
   S[k] = e.target.type === 'checkbox' ? e.target.checked : e.target.value;
-  if (k === 'as') S.profOpen = false;
-  if (k === 'pFrom' || k === 'pTo') { if (isRange(S.period)) { const [a, b] = S.period.split('..'); S.pFrom = S.pFrom || a; S.pTo = S.pTo || b; } if (S.pFrom && S.pTo) S.period = S.pFrom + '..' + S.pTo; }
   render();
 });
 document.addEventListener('change', e => {
@@ -1659,7 +1686,7 @@ document.addEventListener('keydown', e => {
     if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); if (n) { FIND.on = (FIND.on + (e.key === 'ArrowDown' ? 1 : n - 1)) % n; findPaint(); } return; }
     if (e.key === 'Enter') { e.preventDefault(); if (FIND.shown[FIND.on]) findGo(FIND.shown[FIND.on]); return; }
   }
-  if (e.key === 'Escape') { if ($('#modal').firstChild) closeModal(); else if (S.profOpen) { S.profOpen = false; render(); } else if (S.orgOpen) { S.orgOpen = false; render(); } else if (hkOn()) { if (S.hkPop) { S.hkPop = null; render(); } else A['hk-exit'](); } }
+  if (e.key === 'Escape') { if ($('#modal').firstChild) closeModal(); else if (S.profOpen) { S.profOpen = false; render(); } else if (S.menuDd) { S.menuDd = false; render(); } else if (S.calOpen) { S.calOpen = false; S.calA = ''; render(); } else if (S.orgOpen) { S.orgOpen = false; render(); } else if (hkOn()) { if (S.hkPop) { S.hkPop = null; render(); } else A['hk-exit'](); } }
   if (e.key === 'Enter' && e.target.id === 'pk-q') { e.preventDefault(); return; } /* поиск в окне блюд: Enter не отправляет форму */
   if ((e.key === 'Enter' || e.key === ' ') && e.target.matches && e.target.matches('.hkt[role=button]')) { e.preventDefault(); e.target.click(); return; }
   if (e.key === 'Enter' && $('#mform') && e.target.matches('#mform input:not([type=checkbox])')) { e.preventDefault(); if (e.target.id === 'f-bcnew') A['bc-add'](); else submitModal(); }

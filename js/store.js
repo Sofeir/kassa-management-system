@@ -299,6 +299,9 @@ function initDict(d) {
     if (!c.nutr) c.nutr = { p: '', f: '', c: '', kcal: '' };
     if (!c.tech) c.tech = { comp: '', desc: '' };
   });
+  // код позиции для кассы: число, одно на всё предприятие; старым позициям раздаём по порядку
+  let n = d.cat.reduce((m, c) => Math.max(m, +c.code || 0), 0);
+  d.cat.forEach(c => { if (!(+c.code > 0)) c.code = ++n; });
   return d;
 }
 

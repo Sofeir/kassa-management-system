@@ -186,9 +186,6 @@ table.grid th.fill,table.grid td.fill{padding:0;border-left:0}
 .dragghost span{overflow:hidden;text-overflow:ellipsis}
 .dragghost .i{width:16px;height:16px;flex:none}
 .seln{color:var(--acc-tx);font-weight:600}
-.tb.colcfg{width:30px;height:30px;margin:-8px 10px -8px -6px;vertical-align:middle}
-.tb.colcfg svg{width:17px;height:17px}
-@media (hover:hover){th .colcfg[data-tip]:hover::after{bottom:auto;top:calc(100% + 6px);right:auto;left:0;text-transform:none;letter-spacing:0}}
 body.rzing,body.rzing *{cursor:col-resize!important;user-select:none}
 .fcode{grid-template-columns:170px 1fr}
 @media (max-width:820px){.fcode{grid-template-columns:1fr}}

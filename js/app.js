@@ -290,7 +290,7 @@ const selOf = tbl => (S.sel && S.sel.tbl === tbl ? S.sel.ids : []);
 const curOf = tbl => (S.sel && S.sel.tbl === tbl ? S.sel.cur : null);
 const rowCls = (tbl, id) => (selOf(tbl).includes(id) ? ' sel' : '') + (curOf(tbl) === id ? ' cur' : '');
 const needOk = (need, n) => !need || (need === '1' ? n === 1 : n > 0);
-const tbar = (tbl, items) => `<div class="tbar" data-tbl="${tbl}">${items.map(it => it === '|' ? '<span class="sep"></span>' : `<button type="button" class="tb ${it.c || ''}" data-act="${it.a}" ${it.id != null ? `data-id="${esc(it.id)}"` : ''} ${it.k ? `data-k="${it.k}"` : ''} data-need="${it.need || ''}" data-tip="${it.t}" aria-label="${it.t}" ${needOk(it.need, selOf(tbl).length) && !it.dis ? '' : 'disabled'}>${ico(it.i)}</button>`).join('')}</div>`;
+const tbar = (tbl, items) => `<div class="tbar" data-tbl="${tbl}">${items.map(it => it === '|' ? '<span class="sep"></span>' : `<button type="button" class="tb ${it.c || ''}" data-act="${it.a}" ${it.id != null ? `data-id="${esc(it.id)}"` : ''} ${it.k ? `data-k="${it.k}"` : ''} data-need="${it.need || ''}" data-tip="${it.t}" aria-label="${it.t}" ${needOk(it.need, selOf(tbl).length) && !it.dis ? '' : 'disabled'}>${ico(it.i)}</button>`).join('')}${GRIDS[tbl] ? `<span class="sep"></span><button type="button" class="tb" data-act="cols" data-tbl="${tbl}" data-tip="Настроить список" aria-label="Настроить список">${ico('cols')}</button>` : ''}</div>`; /* настройка — всего списка, а не первой колонки */
 function selSet(tbl, ids, anchor, cur) {
   S.sel = { tbl, ids, anchor, cur };
   const t = document.querySelector(`table[data-tbl="${tbl}"]`);
@@ -353,7 +353,7 @@ function gridW(tbl, rows) {
   return Object.fromEntries(colsOf(tbl).map((k, i) => {
     if (user[k]) return [k, { w: user[k], min: user[k] }];
     const c = g.cols[k], h = (c.h ?? c.t).toUpperCase(), wrap = /\bwrap\b/.test(c.cls || '');
-    const head = txW(h, fnt(600, 12)) + h.length * .6 + 14 + 20 + (i ? 0 : 34); /* стрелка сортировки, поля, значок настройки у первой */
+    const head = txW(h, fnt(600, 12)) + h.length * .6 + 14 + 20; /* стрелка сортировки, поля */
     const cell = rows.reduce((m, r) => Math.max(m, c.fit ? c.fit(r) : c.csv ? txW(c.csv(r), fnt(400, 14)) : 0), 0);
     const w = Math.ceil(Math.max(c.w || 0, head, (wrap ? Math.min(cell, 150) : cell) + 34)); /* 20 поля ячейки + 14 запас */
     return [k, wrap ? { min: w } : { w, min: w }];
@@ -365,7 +365,7 @@ const alCls = (tbl, k) => { const a = alOf(tbl, k); return a ? ' al-' + a : ''; 
 function gridHead(tbl, rows, cls) {
   const g = GRIDS[tbl], s = sortOf(tbl), W = gridW(tbl, rows), auto = Object.values(W).some(x => !x.w);  /* nosort: дерево, сортировка колонками сломала бы вложенность */
   return `<table class="${cls} grid" data-tbl="${tbl}" style="min-width:${Object.values(W).reduce((a, x) => a + x.min, 0)}px"><tr>${colsOf(tbl).map((k, i) => { const c = g.cols[k], srt = !g.nosort && !!(c.sort || c.csv);
-    return `<th class="${c.cls || ''}${alCls(tbl, k)}${srt ? ' srt' : ''}${s.k === k ? ' on' : ''}" draggable="true" data-k="${k}" ${srt ? `data-act="sort" data-tbl="${tbl}" data-id="${k}"` : ''} data-min="${W[k].min}" ${W[k].w ? `style="width:${W[k].w}px"` : ''}>${i ? '' : `<button type="button" class="tb colcfg" data-act="cols" data-tbl="${tbl}" data-tip="Настроить список" aria-label="Настроить список">${ico('cols')}</button>`}<span class="tht">${c.h ?? c.t}</span>${s.k === k ? `<i class="ar" aria-label="${s.d > 0 ? 'по возрастанию' : 'по убыванию'}">${s.d > 0 ? '▲' : '▼'}</i>` : ''}<span class="rz" data-rz="${k}" aria-hidden="true"></span></th>`; }).join('')}<th class="fill" aria-hidden="true" ${auto ? 'style="width:0"' : ''}></th></tr>`;
+    return `<th class="${c.cls || ''}${alCls(tbl, k)}${srt ? ' srt' : ''}${s.k === k ? ' on' : ''}" draggable="true" data-k="${k}" ${srt ? `data-act="sort" data-tbl="${tbl}" data-id="${k}"` : ''} data-min="${W[k].min}" ${W[k].w ? `style="width:${W[k].w}px"` : ''}><span class="tht">${c.h ?? c.t}</span>${s.k === k ? `<i class="ar" aria-label="${s.d > 0 ? 'по возрастанию' : 'по убыванию'}">${s.d > 0 ? '▲' : '▼'}</i>` : ''}<span class="rz" data-rz="${k}" aria-hidden="true"></span></th>`; }).join('')}<th class="fill" aria-hidden="true" ${auto ? 'style="width:0"' : ''}></th></tr>`;
 }
 /* последняя пустая колонка забирает свободное место: остальные стоят ровно той ширины, что задана */
 const gridRow = (tbl, r) => colsOf(tbl).map(k => { const c = GRIDS[tbl].cols[k]; return `<td class="${c.cls || ''}${alCls(tbl, k)}">${c.td ? c.td(r) : esc(String(c.csv(r) ?? ''))}</td>`; }).join('') + '<td class="fill"></td>';

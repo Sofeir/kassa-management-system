@@ -298,7 +298,9 @@ function selSet(tbl, ids, anchor, cur) {
   const t = document.querySelector(`table[data-tbl="${tbl}"]`);
   if (t) t.querySelectorAll('tr[data-row]').forEach(r => { r.classList.toggle('sel', ids.includes(r.dataset.row)); r.classList.toggle('cur', r.dataset.row === cur); });
   document.querySelectorAll(`.tbar[data-tbl="${tbl}"] .tb:not([data-need=""])`).forEach(b => { b.disabled = !needOk(b.dataset.need, ids.length); });
+  const n = document.querySelector(`.seln[data-tbl="${tbl}"]`); if (n) n.textContent = selTxt(ids.length);
 }
+const selTxt = n => (n > 1 ? ` · выбрано ${n}` : '');
 function rowPick(tr, e) {
   const tbl = tr.closest('table').dataset.tbl, rows = [...tr.closest('table').querySelectorAll('tr[data-row]')], id = tr.dataset.row;
   let ids = selOf(tbl), anchor = S.sel && S.sel.tbl === tbl ? S.sel.anchor : id;
@@ -318,7 +320,8 @@ function gridKey(e) {
   if (k === 'Delete') return press('del');
   if (!rows.length) return false;
   const s = S.sel && S.sel.tbl === tbl ? S.sel : null, cur = s && rows.includes(s.cur) ? s.cur : null;
-  if ((e.ctrlKey || e.metaKey) && k.toLowerCase() === 'a') { selSet(tbl, rows, rows[0], cur || rows[0]); return true; }
+  /* e.code, а не e.key: в русской раскладке key = «ф». Ctrl+A берёт всю группу, а не только страницу */
+  if ((e.ctrlKey || e.metaKey) && e.code === 'KeyA') { const all = GRIDS[tbl] && GRIDS[tbl].all ? GRIDS[tbl].all() : rows; selSet(tbl, all, rows[0], cur || rows[0]); return true; }
   if (k === 'Escape') { if (!s || !s.ids.length) return false; selSet(tbl, [], null, null); return true; }
   if (k === 'Enter' || k === 'F2') { if (!cur || (e.target.closest && e.target.closest('button,a'))) return false; const tr = trs[rows.indexOf(cur)]; runAct(tr.dataset.dbl, tr); return true; }
   const box = t.closest('.content') || document.documentElement, page = Math.max(1, Math.floor(box.clientHeight / (trs[0].offsetHeight || 40)) - 1);
@@ -340,13 +343,31 @@ function sortRows(tbl, rows) {
   const s = sortOf(tbl), col = GRIDS[tbl].cols[s.k]; if (!col || !(col.sort || col.csv)) return rows;
   return rows.sort((a, b) => { const x = colVal(col, a), y = colVal(col, b); return s.d * (typeof x === 'number' && typeof y === 'number' ? x - y : String(x ?? '').localeCompare(String(y ?? ''), 'ru', { numeric: true })) || byName(a, b); });
 }
-function gridHead(tbl) {
-  const g = GRIDS[tbl], s = sortOf(tbl), w = ((S.cols || {})[tbl] || {}).w || {};
-  return `<tr>${colsOf(tbl).map((k, i) => { const c = g.cols[k], srt = !!(c.sort || c.csv), wd = w[k] || c.w;
-    return `<th class="${c.cls || ''}${srt ? ' srt' : ''}${s.k === k ? ' on' : ''}" ${srt ? `data-act="sort" data-tbl="${tbl}" data-id="${k}"` : ''} ${wd ? `style="width:${wd}px"` : ''}>${i ? '' : `<button type="button" class="tb colcfg" data-act="cols" data-tbl="${tbl}" data-tip="Настроить список" aria-label="Настроить список">${ico('cols')}</button>`}<span class="tht">${c.h ?? c.t}</span>${s.k === k ? `<i class="ar" aria-label="${s.d > 0 ? 'по возрастанию' : 'по убыванию'}">${s.d > 0 ? '▲' : '▼'}</i>` : ''}<span class="rz" data-rz="${k}" aria-hidden="true"></span></th>`; }).join('')}</tr>`;
+/* ширина колонки по содержимому: текст меряем на canvas по ВСЕМ строкам списка (не только по странице), чтобы ширина не прыгала.
+   shortcut: меряем на каждой отрисовке; на десятках тысяч позиций — считать один раз при изменении данных */
+const MCTX = document.createElement('canvas').getContext('2d');
+let FAM = '';
+const fnt = (wt, px) => `${wt} ${px}px ${FAM || (FAM = getComputedStyle(document.body).fontFamily)}`;
+const txW = (s, f) => { MCTX.font = f; return MCTX.measureText(String(s ?? '')).width; };
+function gridW(tbl, rows) {
+  const g = GRIDS[tbl], user = ((S.cols || {})[tbl] || {}).wd || {}; /* wd, не w: старые ширины от прежнего растягивания были искажены */
+  /* колонки с переносом (название, категория…) без ширины: делят свободное место, но не уже min; остальные — точно по содержимому */
+  return Object.fromEntries(colsOf(tbl).map((k, i) => {
+    if (user[k]) return [k, { w: user[k], min: user[k] }];
+    const c = g.cols[k], h = (c.h ?? c.t).toUpperCase(), wrap = /\bwrap\b/.test(c.cls || '');
+    const head = txW(h, fnt(600, 12)) + h.length * .6 + 14 + 20 + (i ? 0 : 34); /* стрелка сортировки, поля, значок настройки у первой */
+    const cell = rows.reduce((m, r) => Math.max(m, c.fit ? c.fit(r) : c.csv ? txW(c.csv(r), fnt(400, 14)) : 0), 0);
+    const w = Math.ceil(Math.max(c.w || 0, head, (wrap ? Math.min(cell, 150) : cell) + 34)); /* 20 поля ячейки + 14 запас */
+    return [k, wrap ? { min: w } : { w, min: w }];
+  }));
 }
-const gridMin = tbl => { const g = GRIDS[tbl], w = ((S.cols || {})[tbl] || {}).w || {}; return colsOf(tbl).reduce((s, k) => s + (w[k] || g.cols[k].w || 260), 0); }; /* колонка без ширины (название) берёт остаток, но не меньше 260 */
-const gridRow = (tbl, r) => colsOf(tbl).map(k => { const c = GRIDS[tbl].cols[k]; return `<td class="${c.cls || ''}">${c.td ? c.td(r) : esc(String(c.csv(r) ?? ''))}</td>`; }).join('');
+function gridHead(tbl, rows, cls) {
+  const g = GRIDS[tbl], s = sortOf(tbl), W = gridW(tbl, rows), auto = Object.values(W).some(x => !x.w);
+  return `<table class="${cls} grid" data-tbl="${tbl}" style="min-width:${Object.values(W).reduce((a, x) => a + x.min, 0)}px"><tr>${colsOf(tbl).map((k, i) => { const c = g.cols[k], srt = !!(c.sort || c.csv);
+    return `<th class="${c.cls || ''}${srt ? ' srt' : ''}${s.k === k ? ' on' : ''}" ${srt ? `data-act="sort" data-tbl="${tbl}" data-id="${k}"` : ''} data-min="${W[k].min}" ${W[k].w ? `style="width:${W[k].w}px"` : ''}>${i ? '' : `<button type="button" class="tb colcfg" data-act="cols" data-tbl="${tbl}" data-tip="Настроить список" aria-label="Настроить список">${ico('cols')}</button>`}<span class="tht">${c.h ?? c.t}</span>${s.k === k ? `<i class="ar" aria-label="${s.d > 0 ? 'по возрастанию' : 'по убыванию'}">${s.d > 0 ? '▲' : '▼'}</i>` : ''}<span class="rz" data-rz="${k}" data-tip="Тяните — ширина, двойной щелчок — по содержимому" aria-hidden="true"></span></th>`; }).join('')}<th class="fill" aria-hidden="true" ${auto ? 'style="width:0"' : ''}></th></tr>`;
+}
+/* последняя пустая колонка забирает свободное место: остальные стоят ровно той ширины, что задана */
+const gridRow = (tbl, r) => colsOf(tbl).map(k => { const c = GRIDS[tbl].cols[k]; return `<td class="${c.cls || ''}">${c.td ? c.td(r) : esc(String(c.csv(r) ?? ''))}</td>`; }).join('') + '<td class="fill"></td>';
 function colsForm(tbl) {
   const g = GRIDS[tbl], on = colsOf(tbl);
   return `<p class="muted">Галочка показывает колонку. Порядок меняйте синими стрелками или перетащите строку мышью. Ширину колонки тяните за правый край её заголовка.</p>
@@ -354,30 +375,57 @@ function colsForm(tbl) {
       <button type="button" class="tb b" data-act="col-mv" data-id="-1" data-tip="Выше" aria-label="Выше">${ico('arrow-up')}</button><button type="button" class="tb b" data-act="col-mv" data-id="1" data-tip="Ниже" aria-label="Ниже">${ico('arrow-down')}</button></li>`).join('')}</ul>
     <button type="button" class="btn sm" data-act="cols-reset" data-tbl="${tbl}">${ico('undo')}Как было по умолчанию</button>`;
 }
-/* выгрузка списка в CSV: Excel открывает сам; «;» и BOM — чтобы русский Excel понял столбцы и кириллицу */
-function csvOut(name, tbl, rows) {
+/* выгрузка списка в Excel: настоящий .xlsx (zip без сжатия), иначе Excel не знает ширину колонок; шапка жирная, закреплена, с фильтром.
+   Строки пишутся как inlineStr — Excel не примет текст за формулу */
+const CRC_T = (() => { const t = new Uint32Array(256); for (let n = 0; n < 256; n++) { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xEDB88320 ^ (c >>> 1) : c >>> 1; t[n] = c >>> 0; } return t; })();
+const crc32 = b => { let c = -1; for (const x of b) c = CRC_T[(c ^ x) & 255] ^ (c >>> 8); return (c ^ -1) >>> 0; };
+function zipStore(files) {
+  const enc = new TextEncoder(), loc = [], cen = []; let off = 0;
+  for (const [name, txt] of files) {
+    const n = enc.encode(name), d = enc.encode(txt), crc = crc32(d), h = new DataView(new ArrayBuffer(30)), c = new DataView(new ArrayBuffer(46));
+    [[0, 0x04034b50, 4], [4, 20, 2], [6, 0x800, 2], [12, 0x21, 2], [14, crc, 4], [18, d.length, 4], [22, d.length, 4], [26, n.length, 2]].forEach(([o, v, s]) => s === 4 ? h.setUint32(o, v, true) : h.setUint16(o, v, true));
+    [[0, 0x02014b50, 4], [4, 20, 2], [6, 20, 2], [8, 0x800, 2], [14, 0x21, 2], [16, crc, 4], [20, d.length, 4], [24, d.length, 4], [28, n.length, 2], [42, off, 4]].forEach(([o, v, s]) => s === 4 ? c.setUint32(o, v, true) : c.setUint16(o, v, true));
+    loc.push(h, n, d); cen.push(c, n); off += 30 + n.length + d.length;
+  }
+  const e = new DataView(new ArrayBuffer(22)), size = cen.reduce((s, x) => s + x.byteLength, 0);
+  e.setUint32(0, 0x06054b50, true); e.setUint16(8, files.length, true); e.setUint16(10, files.length, true); e.setUint32(12, size, true); e.setUint32(16, off, true);
+  return new Blob([...loc, ...cen, e], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
+}
+function xlsxOut(name, tbl, rows) {
   const g = GRIDS[tbl], keys = colsOf(tbl).filter(k => g.cols[k].csv);
-  const q = v => { let s = v == null ? '' : typeof v === 'number' ? String(v).replace('.', ',') : String(v); if (/^[=+\-@\t\r]/.test(s)) s = "'" + s; return /[;"\n\r]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s; }; /* «'» в начале — чтобы Excel не принял текст за формулу */
-  const txt = [keys.map(k => q(g.cols[k].t)), ...rows.map(r => keys.map(k => q(g.cols[k].csv(r))))].map(l => l.join(';')).join('\r\n');
-  const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob(['﻿' + txt], { type: 'text/csv;charset=utf-8' })); a.download = name + '.csv';
+  const x = s => String(s ?? '').replace(/[\x00-\x08\x0B\x0C\x0E-\x1F]/g, '').replace(/[<>&"]/g, ch => ({ '<': '&lt;', '>': '&gt;', '&': '&amp;', '"': '&quot;' })[ch]);
+  const col = i => (i >= 26 ? String.fromCharCode(64 + Math.floor(i / 26)) : '') + String.fromCharCode(65 + i % 26);
+  const data = [keys.map(k => g.cols[k].t), ...rows.map(r => keys.map(k => g.cols[k].csv(r)))], last = col(keys.length - 1) + data.length;
+  const wch = keys.map((k, i) => Math.min(70, Math.max(...data.map(l => String(l[i] ?? '').length)) + 3));
+  const cell = (v, r, i) => typeof v === 'number' ? `<c r="${col(i)}${r}"${r > 1 ? '' : ' s="1"'}><v>${v}</v></c>` : `<c r="${col(i)}${r}" t="inlineStr"${r > 1 ? '' : ' s="1"'}><is><t xml:space="preserve">${x(v)}</t></is></c>`;
+  const NS = 'xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"', H = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>', R = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships';
+  const blob = zipStore([
+    ['[Content_Types].xml', `${H}<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/><Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/></Types>`],
+    ['_rels/.rels', `${H}<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="${R}/officeDocument" Target="xl/workbook.xml"/></Relationships>`],
+    ['xl/workbook.xml', `${H}<workbook ${NS} xmlns:r="${R}"><sheets><sheet name="Список" sheetId="1" r:id="rId1"/></sheets><definedNames><definedName name="_xlnm._FilterDatabase" localSheetId="0" hidden="1">'Список'!$A$1:$${col(keys.length - 1)}$${data.length}</definedName></definedNames></workbook>`],
+    ['xl/_rels/workbook.xml.rels', `${H}<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="${R}/worksheet" Target="worksheets/sheet1.xml"/><Relationship Id="rId2" Type="${R}/styles" Target="styles.xml"/></Relationships>`],
+    ['xl/styles.xml', `${H}<styleSheet ${NS}><fonts count="2"><font><sz val="11"/><name val="Calibri"/></font><font><b/><sz val="11"/><name val="Calibri"/></font></fonts><fills count="2"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill></fills><borders count="1"><border><left/><right/><top/><bottom/><diagonal/></border></borders><cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs><cellXfs count="2"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/><xf numFmtId="0" fontId="1" fillId="0" borderId="0" xfId="0" applyFont="1"/></cellXfs><cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles></styleSheet>`],
+    ['xl/worksheets/sheet1.xml', `${H}<worksheet ${NS}><sheetViews><sheetView workbookViewId="0"><pane ySplit="1" topLeftCell="A2" activePane="bottomLeft" state="frozen"/></sheetView></sheetViews><cols>${wch.map((w, i) => `<col min="${i + 1}" max="${i + 1}" width="${w}" customWidth="1"/>`).join('')}</cols><sheetData>${data.map((l, j) => `<row r="${j + 1}">${l.map((v, i) => cell(v, j + 1, i)).join('')}</row>`).join('')}</sheetData><autoFilter ref="A1:${last}"/></worksheet>`],
+  ]);
+  const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name + '.xlsx';
   document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 2000);
 }
 const nextCode = () => D.cat.reduce((m, c) => Math.max(m, +c.code || 0), 0) + 1;
 const GRIDS = {
   cat: { def: { k: 'code', d: 1 }, cols: {
-    code: { t: 'Код', def: 1, w: 90, cls: 'num', csv: c => +c.code || 0 },
-    photo: { t: 'Фото', h: '', def: 1, w: 92, cls: 'ph-c', td: c => c.photo ? `<img class="thumb" src="${esc(c.photo)}" alt="">` : `<span class="thumb none">${ico('photo')}</span>` },
-    name: { t: 'Название', def: 1, must: 1, cls: 'wrap', csv: c => c.name, td: c => `<b>${esc(c.name)}</b>${c.archived ? ' <span class="tag n">в архиве</span>' : ''}` },
-    group: { t: 'Категория', def: 1, w: 210, cls: 'wrap muted', csv: c => (c.group && gById(c.group) ? gPath(c.group) : '') },
-    type: { t: 'Тип', def: 1, w: 140, csv: c => catTypeName(c.type), td: c => `<span class="tag ${c.type === 'dish' ? '' : 'n'}">${catTypeName(c.type)}</span>` },
-    price: { t: 'Цена', def: 1, w: 120, cls: 'r num', csv: c => +c.price || 0, td: c => `<b>${rub(c.price)}</b><div class="muted sm">за ${esc(c.unit)}</div>` },
-    print: { t: 'Название для печати', w: 200, cls: 'wrap', csv: c => c.print },
-    unit: { t: 'Единица', w: 110, csv: c => c.unit },
-    pack: { t: 'Фасовка', w: 150, csv: c => (D.packs.find(p => p.id === c.pack) || {}).name || '' },
-    vat: { t: 'НДС', w: 100, csv: c => c.vat },
-    bc: { t: 'Штрихкоды', w: 190, cls: 'wrap', csv: c => c.barcodes.join(', '), td: c => c.barcodes.map(b => `<span class="bc">${esc(b)}</span>`).join('') },
-    used: { t: 'В меню', w: 100, cls: 'r num', csv: c => catUsed(c.id), td: c => catUsed(c.id) || '' },
-  } },
+    code: { t: 'Код', def: 1, cls: 'num', csv: c => +c.code || 0 },
+    photo: { t: 'Фото', h: '', def: 1, w: 76, cls: 'ph-c', td: c => c.photo ? `<img class="thumb" src="${esc(c.photo)}" alt="">` : `<span class="thumb none">${ico('photo')}</span>` },
+    name: { t: 'Название', def: 1, must: 1, cls: 'wrap', csv: c => c.name, fit: c => txW(c.name, fnt(700, 14)) + (c.archived ? 84 : 0), td: c => `<b>${esc(c.name)}</b>${c.archived ? ' <span class="tag n">в архиве</span>' : ''}` },
+    group: { t: 'Категория', def: 1, cls: 'wrap muted', csv: c => (c.group && gById(c.group) ? gPath(c.group) : '') },
+    type: { t: 'Тип', def: 1, csv: c => catTypeName(c.type), fit: c => txW(catTypeName(c.type), fnt(600, 12)) + 20, td: c => `<span class="tag ${c.type === 'dish' ? '' : 'n'}">${catTypeName(c.type)}</span>` },
+    price: { t: 'Цена', def: 1, cls: 'r num', csv: c => +c.price || 0, fit: c => Math.max(txW(rub(c.price), fnt(700, 14)), txW('за ' + c.unit, fnt(400, 12.5))), td: c => `<b>${rub(c.price)}</b><div class="muted sm">за ${esc(c.unit)}</div>` },
+    print: { t: 'Название для печати', cls: 'wrap', csv: c => c.print },
+    unit: { t: 'Единица', csv: c => c.unit },
+    pack: { t: 'Фасовка', csv: c => (D.packs.find(p => p.id === c.pack) || {}).name || '' },
+    vat: { t: 'НДС', csv: c => c.vat },
+    bc: { t: 'Штрихкоды', cls: 'wrap', csv: c => c.barcodes.join(', '), fit: c => c.barcodes.reduce((s, b) => s + txW(b, fnt(400, 12)) + 20, 0), td: c => c.barcodes.map(b => `<span class="bc">${esc(b)}</span>`).join('') },
+    used: { t: 'В меню', cls: 'r num', csv: c => catUsed(c.id), td: c => catUsed(c.id) || '' },
+  }, all: () => catRows().rows.map(c => c.id) },
 };
 
 function pCatalog() {
@@ -390,11 +438,12 @@ function catRows() {
   const q = (S.cq || '').trim().toLowerCase(), ty = S.ctype || '', gp = S.cgrp || '', arch = !!S.carch;
   if (gp && gp !== 'none' && !gById(gp)) S.cgrp = '';
   const all = D.cat.filter(c => c.org === S.org && (arch || !c.archived)), ids = gp && gp !== 'none' ? gSub(gp) : [];
-  const rows = sortRows('cat', all.filter(c => (!ty || c.type === ty) && (!S.cgrp || (S.cgrp === 'none' ? gOwn(c) === 'none' : ids.includes(c.group))) && (!q || (c.code + ' ' + c.name + ' ' + c.print + ' ' + c.barcodes.join(' ')).toLowerCase().includes(q))));
-  return { all, rows, q, ty, arch };
+  const base = all.filter(c => (!S.cgrp || (S.cgrp === 'none' ? gOwn(c) === 'none' : ids.includes(c.group))) && (!q || (c.code + ' ' + c.name + ' ' + c.print + ' ' + c.barcodes.join(' ')).toLowerCase().includes(q)));
+  const rows = sortRows('cat', base.filter(c => !ty || c.type === ty));
+  return { all, base, rows, q, ty, arch };
 }
 function cItems() {
-  const { all, rows, q, ty, arch } = catRows();
+  const { all, base, rows, q, ty, arch } = catRows();
   const key = [q, ty, S.cgrp || '', arch].join('|');
   if (S.ckey !== key) { S.ckey = key; S.cpage = 0; }
   const pages = Math.max(1, Math.ceil(rows.length / CAT_PAGE)); S.cpage = Math.min(Math.max(0, S.cpage || 0), pages - 1);
@@ -410,12 +459,12 @@ function cItems() {
     <div class="tn root ${!S.cgrp ? 'on' : ''}" data-act="gpick" data-id="">${ico('list')}<span class="nm">Все позиции</span><span class="cnt">${counts.all}</span></div>${rec('', 0)}
     ${counts.none ? `<div class="tn root ${S.cgrp === 'none' ? 'on' : ''}" data-act="gpick" data-id="none">${ico('box')}<span class="nm">Без категории</span><span class="cnt">${counts.none}</span></div>` : ''}</nav>`;
 
-  const seg = `<div class="seg">${[['', 'Все']].concat(CAT_TYPES).map(([id, l]) => `<button class="${ty === id ? 'on' : ''}" data-act="tab" data-key="ctype" data-id="${id}">${l}${id ? ` <span class="muted">${all.filter(c => c.type === id).length}</span>` : ''}</button>`).join('')}</div>`;
+  const seg = `<div class="seg">${[['', 'Все']].concat(CAT_TYPES).map(([id, l]) => `<button class="${ty === id ? 'on' : ''}" data-act="tab" data-key="ctype" data-id="${id}">${l} <span class="muted">${id ? base.filter(c => c.type === id).length : base.length}</span></button>`).join('')}</div>`;
   const body = shown.map(c => `<tr class="${c.archived ? 'dim' : ''}${rowCls('cat', c.id)}" data-row="${c.id}" data-dbl="cat-edit" data-id="${c.id}" draggable="true">${gridRow('cat', c)}</tr>`).join('');
-  const pager = `<div class="pager"><span class="muted">${rows.length ? `Показано ${from + 1}–${from + shown.length} из ${rows.length}` : ''}</span>${pages > 1 ? `<span class="grow"></span><button class="btn sm" data-act="cpage" data-id="-1" ${S.cpage ? '' : 'disabled'}>${ico('chev', 'back')}Назад</button><span class="muted">${S.cpage + 1} из ${pages}</span><button class="btn sm" data-act="cpage" data-id="1" ${S.cpage < pages - 1 ? '' : 'disabled'}>Дальше${ico('chev', 'fwd')}</button>` : ''}</div>`;
+  const pager = `<div class="pager"><span class="muted">${rows.length ? `Показано ${from + 1}–${from + shown.length} из ${rows.length}` : ''}<span class="seln" data-tbl="cat">${selTxt(selOf('cat').length)}</span></span>${pages > 1 ? `<span class="grow"></span><button class="btn sm" data-act="cpage" data-id="-1" ${S.cpage ? '' : 'disabled'}>${ico('chev', 'back')}Назад</button><span class="muted">${S.cpage + 1} из ${pages}</span><button class="btn sm" data-act="cpage" data-id="1" ${S.cpage < pages - 1 ? '' : 'disabled'}>Дальше${ico('chev', 'fwd')}</button>` : ''}</div>`;
   const main = `<div class="cmain">
     <div class="cbar">${seg}<div class="acts"><label class="chk"><input type="checkbox" data-chg="carch" ${arch ? 'checked' : ''}><span>Показать архивные</span></label><input class="input" style="width:230px" type="search" placeholder="Код, название или штрихкод" aria-label="Поиск по каталогу" data-chg="cq" value="${esc(S.cq || '')}"></div></div>
-    <div class="card flush">${tbar('cat', [{ a: 'cat-add', i: 'plus', t: 'Добавить (Ins)', c: 'g big', k: 'ins' }, { a: 'cat-copy', i: 'copy-plus', t: 'Добавить копированием (F9)', c: 'g', need: '1', k: 'copy' }, '|', { a: 'cat-del-sel', i: 'trash', t: 'Удалить (Del)', c: 'r', need: '+', k: 'del' }, { a: 'cat-restore-sel', i: 'undo', t: 'Вернуть из архива', need: '+' }, '|', { a: 'cat-csv', i: 'excel', t: 'Выгрузить список в Excel', c: 'g', dis: !rows.length }])}${rows.length ? `<table class="cat grid" data-tbl="cat" style="min-width:${gridMin('cat')}px">${gridHead('cat')}${body}</table>` : `<div class="empty">${all.length ? 'Ничего не найдено.' : 'Каталог пуст. Добавьте первую позицию.'}</div>`}</div>${pager}</div>`;
+    <div class="card flush">${tbar('cat', [{ a: 'cat-add', i: 'plus', t: 'Добавить (Ins)', c: 'g big', k: 'ins' }, { a: 'cat-copy', i: 'copy-plus', t: 'Добавить копированием (F9)', c: 'g', need: '1', k: 'copy' }, '|', { a: 'cat-del-sel', i: 'trash', t: 'Удалить (Del)', c: 'r', need: '+', k: 'del' }, { a: 'cat-restore-sel', i: 'undo', t: 'Вернуть из архива', need: '+' }, '|', { a: 'cat-csv', i: 'excel', t: 'Выгрузить список в Excel', c: 'g', dis: !rows.length }])}${rows.length ? `${gridHead('cat', all, 'cat')}${body}</table>` : `<div class="empty">${all.length ? 'Ничего не найдено.' : 'Каталог пуст. Добавьте первую позицию.'}</div>`}</div>${pager}</div>`;
   return ['', `<div class="split gs">${tree}${main}</div>`];
 }
 
@@ -976,6 +1025,10 @@ document.addEventListener('dragstart', e => {
     if (!selOf(tbl).includes(id)) rowPick(el, {});
     DRAG = { kind: 'rows', ids: selOf(tbl).slice() };
     document.querySelectorAll(`table[data-tbl="${tbl}"] tr.sel`).forEach(r => r.classList.add('drag'));
+    /* своя плашка вместо полупрозрачного снимка всей строки */
+    const n = DRAG.ids.length, c = n === 1 && catById(DRAG.ids[0]), gh = document.createElement('div');
+    gh.className = 'dragghost'; gh.innerHTML = `${ico('box')}<span>${esc(c ? c.name : `Позиций: ${n}`)}</span>`;
+    document.body.appendChild(gh); e.dataTransfer.setDragImage(gh, 14, 18); setTimeout(() => gh.remove());
   } else if (el.matches('.tn')) DRAG = { kind: 'grp', id: el.dataset.id };
   else DRAG = { kind: 'col', el };
   if (DRAG.kind !== 'rows') el.classList.add('drag');
@@ -1005,14 +1058,25 @@ document.addEventListener('dragend', () => { DRAG = null; dragClear(); });
 document.addEventListener('mousedown', e => {
   const h = e.target.closest && e.target.closest('th .rz'); if (!h) return;
   e.preventDefault(); e.stopPropagation();
-  const th = h.closest('th'), tbl = th.closest('table'), x0 = e.clientX, w0 = th.offsetWidth, k = h.dataset.rz, t0 = tbl.offsetWidth;
+  const th = h.closest('th'), tbl = th.closest('table'), x0 = e.clientX, w0 = th.offsetWidth, k = h.dataset.rz;
   document.body.classList.add('rzing');
-  const mv = ev => { const w = Math.max(56, Math.round(w0 + ev.clientX - x0)); th.style.width = w + 'px'; tbl.style.minWidth = (t0 + w - w0) + 'px'; };
+  const ths = [...tbl.querySelectorAll('th:not(.fill)')], fill = tbl.querySelector('th.fill');
+  const mv = ev => { /* остаток забирают колонки без ширины или пустая колонка в конце — соседи не двигаются */
+    th.style.width = Math.max(48, Math.round(w0 + ev.clientX - x0)) + 'px';
+    if (ths.every(x => x.style.width)) fill.style.width = '';
+    tbl.style.minWidth = ths.reduce((a, x) => a + (parseInt(x.style.width) || +x.dataset.min), 0) + 'px';
+  };
   const up = () => {
     removeEventListener('mousemove', mv); removeEventListener('mouseup', up); document.body.classList.remove('rzing');
-    const t = tbl.dataset.tbl, c = (S.cols = S.cols || {})[t] = S.cols[t] || {}; (c.w = c.w || {})[k] = th.offsetWidth; S.rzEnd = Date.now(); saveUI();
+    const t = tbl.dataset.tbl, c = (S.cols = S.cols || {})[t] = S.cols[t] || {}; delete c.w; (c.wd = c.wd || {})[k] = th.offsetWidth; S.rzEnd = Date.now(); saveUI();
   };
   addEventListener('mousemove', mv); addEventListener('mouseup', up);
+});
+/* двойной щелчок по краю — ширина снова по содержимому */
+document.addEventListener('dblclick', e => {
+  const h = e.target.closest && e.target.closest('th .rz'); if (!h) return;
+  const w = ((S.cols || {})[h.closest('table').dataset.tbl] || {}).wd; if (w) delete w[h.dataset.rz];
+  S.rzEnd = Date.now(); saveUI(); render();
 });
 function hkShift(el, dir) {
   if (!S.hkd) return; S.hkPop = null; const f = hkFind(S.hkd.groups, el.dataset.id); if (!f) return;
@@ -1498,7 +1562,7 @@ const A = {
   },
   'cat-restore'(el) { const c = catById(el.dataset.id); c.archived = false; logAct(`Позиция «${c.name}» возвращена из архива`, S.org, S.org); closeModal(); save(); render(); },
   'cat-goto'(el) { closeModal(); S.page = 'company'; S.ctab = 'menu'; S.mtab = 'day'; S.node = null; S.menu = el.dataset.id; render(); },
-  'cat-csv'() { csvOut('Каталог ' + new Date().toLocaleDateString('ru-RU'), 'cat', catRows().rows); },
+  'cat-csv'() { xlsxOut('Каталог ' + new Date().toLocaleDateString('ru-RU'), 'cat', catRows().rows); },
   /* таблицы: сортировка по заголовку, настройка колонок */
   sort(el) {
     if (S.rzEnd && Date.now() - S.rzEnd < 300) return; /* щелчок после растягивания колонки — не сортировка */

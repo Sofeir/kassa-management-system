@@ -172,6 +172,11 @@ th .rz{position:absolute;top:0;right:-5px;width:10px;height:100%;cursor:col-resi
 th .rz::after{content:"";position:absolute;left:4px;top:25%;height:50%;width:2px;border-radius:1px;background:var(--line-hi)}
 @media (hover:hover){th .rz:hover::after{background:var(--acc)}}
 table.grid th:last-child .rz{right:0}
+table.grid th.fill,table.grid td.fill{padding:0;border-left:0}
+.dragghost{position:fixed;top:-200px;left:0;display:flex;align-items:center;gap:8px;max-width:320px;padding:8px 14px 8px 10px;border-radius:10px;background:var(--acc);color:var(--acc-ink);font:600 13px/1.3 var(--font);box-shadow:0 6px 18px rgba(0,0,0,.35);white-space:nowrap}
+.dragghost span{overflow:hidden;text-overflow:ellipsis}
+.dragghost .i{width:16px;height:16px;flex:none}
+.seln{color:var(--acc-tx);font-weight:600}
 .tb.colcfg{width:30px;height:30px;margin:-8px 10px -8px -6px;vertical-align:middle}
 .tb.colcfg svg{width:17px;height:17px}
 @media (hover:hover){th .colcfg[data-tip]:hover::after{bottom:auto;top:calc(100% + 6px);right:auto;left:0;text-transform:none;letter-spacing:0}}

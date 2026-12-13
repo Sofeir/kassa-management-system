@@ -179,9 +179,9 @@ function pReportBlock() {
 const catUsed = id => D.items.filter(i => i.cat === id).length;
 const catTypeName = t => (CAT_TYPES.find(x => x[0] === t) || ['', ''])[1];
 /* ---------- Переоценка: документ. Позиции берутся из каталога, цена меняется с указанной даты и времени ---------- */
-const CAT_VIEWS = [['items', 'Каталог', 'list'], ['resched', 'Переоценка', 'percent'], ['units', 'Единицы измерения', 'ruler'], ['vats', 'НДС', 'percent'], ['packs', 'Фасовка', 'box'], ['groups', 'Категории', 'folder']];
+const CAT_VIEWS = [['items', 'Каталог', 'list'], ['resched', 'Переоценка', 'percent'], ['ptypes', 'Виды цен', 'card'], ['units', 'Единицы измерения', 'ruler'], ['vats', 'НДС', 'percent'], ['packs', 'Фасовка', 'box'], ['groups', 'Категории', 'folder']];
 const nowLocal = () => new Date(Date.now() - new Date().getTimezoneOffset() * 6e4).toISOString().slice(0, 16);
-const rsNew = (c, r) => { const v = r.mode === 'pct' ? c.price * (1 + r.value / 100) : r.value; return Math.max(0, r.round ? Math.round(v) : Math.round(v * 100) / 100); };
+const rsNew = (c, r) => { const v = r.mode === 'pct' ? catPrice(c, r.pt) * (1 + r.value / 100) : r.value; return Math.max(0, r.round ? Math.round(v) : Math.round(v * 100) / 100); };
 const rsAt = at => { const [d, t] = at.split('T'); return dmy(d) + ' ' + t; };
 const rsWhat = r => r.mode === 'pct' ? `${r.value > 0 ? '+' : ''}${r.value}%` : `цена ${rub(r.value)}`;
 const rsNo = () => Math.max(0, ...D.resched.filter(r => r.org === S.org).map(r => r.no || 0)) + 1;
@@ -190,8 +190,9 @@ let RS_KEEP = false; /* после выбора позиции не прыгат
 /* Меняет цены справочника и запоминает, что было и что стало. Цены, заданные в меню руками, не трогает. */
 function runResched(r) {
   const cs = r.cats.map(catById).filter(Boolean);
-  r.rows = cs.map(c => ({ cat: c.id, name: c.name, old: c.price, to: rsNew(c, r) }));
-  cs.forEach((c, i) => { c.price = r.rows[i].to; });
+  const pt = ptById(r.pt);
+  r.rows = cs.map(c => ({ cat: c.id, name: c.name, old: catPrice(c, r.pt), to: rsNew(c, r) }));
+  cs.forEach((c, i) => { if (!pt || pt.base) c.price = r.rows[i].to; else c.prices[pt.id] = r.rows[i].to; });
   r.done = true; r.doneAt = nowLocal();
   logAct(`Переоценка №${r.no || ''} проведена: ${rsWhat(r)}, позиций ${cs.length}`, r.org, r.org);
   save();
@@ -214,19 +215,19 @@ function cResched() {
   S.rsv = null;
   return ['', pResched()];
 }
-const rsRow = (c, on, ok, r, pick) => `<label class="rsrow ${on ? 'on' : ''}">${pick ? `<input type="checkbox" data-act="rs-pick" data-id="${c.id}" ${on ? 'checked' : ''}>` : ''}<span class="rsn"><b>${esc(c.name)}</b><span class="muted sm">${esc(catTypeName(c.type))}${c.group && gById(c.group) ? ' · ' + esc(gPath(c.group)) : ''}</span></span><span class="num rso">${rub(c.price)}</span><span class="num rsw">${on && ok ? `<span class="muted">→</span> <b>${rub(rsNew(c, r))}</b>` : ''}</span></label>`;
+const rsRow = (c, on, ok, r, pick) => `<label class="rsrow ${on ? 'on' : ''}">${pick ? `<input type="checkbox" data-act="rs-pick" data-id="${c.id}" ${on ? 'checked' : ''}>` : ''}<span class="rsn"><b>${esc(c.name)}</b><span class="muted sm">${esc(catTypeName(c.type))}${c.group && gById(c.group) ? ' · ' + esc(gPath(c.group)) : ''}</span></span><span class="num rso">${rub(catPrice(c, r.pt))}</span><span class="num rsw">${on && ok ? `<span class="muted">→</span> <b>${rub(rsNew(c, r))}</b>` : ''}</span></label>`;
 function rsFound(d) {
   const q = d.q.trim().toLowerCase(), ids = d.grp ? gSub(d.grp) : null;
   return D.cat.filter(c => c.org === S.org && !c.archived && (!d.ty || c.type === d.ty) && (!ids || ids.includes(c.group)) && (!q || (c.name + ' ' + c.print + ' ' + c.barcodes.join(' ')).toLowerCase().includes(q))).sort(byName);
 }
 function rsEditor() {
   const d = S.rsd, found = rsFound(d);
-  const ok = rsGood(d.mode, d.value), r = { mode: d.mode, value: num(d.value), round: d.round };
+  const ok = rsGood(d.mode, d.value), r = { mode: d.mode, value: num(d.value), round: d.round, pt: d.pt };
   const seg = `<div class="seg">${[['', 'Все']].concat(CAT_TYPES).map(([id, l]) => `<button class="${d.ty === id ? 'on' : ''}" data-act="rs-ty" data-id="${id}">${l}</button>`).join('')}</div>`;
   const grp = `<select class="input" data-rsd="grp" aria-label="Категория"><option value="">Все категории</option>${gWalk().map(([g]) => `<option value="${g.id}" ${g.id === d.grp ? 'selected' : ''}>${esc(gPath(g.id))}</option>`).join('')}</select>`;
   const sel = d.sel.filter(id => catById(id)).length;
   return `<div class="card rsset"><div class="rshead"><b>Переоценка №${rsNo()}</b><span class="muted">новый документ</span></div>
-      <div class="rsgrid"><div class="field"><label for="rs-mode">Как менять</label><select class="input" id="rs-mode" data-rsd="mode"><option value="pct" ${d.mode === 'pct' ? 'selected' : ''}>На процент</option><option value="set" ${d.mode === 'set' ? 'selected' : ''}>Новая цена</option></select></div>
+      <div class="rsgrid">${ptsOf(S.org).length > 1 ? `<div class="field"><label for="rs-pt">Вид цен</label><select class="input" id="rs-pt" data-rsd="pt">${ptsOf(S.org).map(p => `<option value="${p.id}" ${p.id === d.pt ? 'selected' : ''}>${esc(p.name)}</option>`).join('')}</select></div>` : ''}<div class="field"><label for="rs-mode">Как менять</label><select class="input" id="rs-mode" data-rsd="mode"><option value="pct" ${d.mode === 'pct' ? 'selected' : ''}>На процент</option><option value="set" ${d.mode === 'set' ? 'selected' : ''}>Новая цена</option></select></div>
         <div class="field"><label for="rs-val">${d.mode === 'pct' ? 'Процент' : 'Цена, ₽'}</label><input class="input" id="rs-val" data-rsd="value" inputmode="decimal" placeholder="${d.mode === 'pct' ? '10 или −5' : '250'}" value="${esc(d.value)}"></div>
         <div class="field"><label for="rs-date">Начало, дата</label><input class="input" id="rs-date" type="date" data-rsd="date" value="${esc(d.date)}"></div>
         <div class="field"><label for="rs-time">Время</label><input class="input" id="rs-time" data-rsd="time" inputmode="numeric" placeholder="03:00" value="${esc(d.time)}"></div></div>
@@ -238,10 +239,10 @@ function rsEditor() {
     <div class="rsfoot"><span class="muted">${!sel ? 'Отметьте позиции.' : !ok ? 'Укажите, на сколько менять цену.' : `Цены изменятся у позиций: ${sel}.`}</span><span class="grow"></span><button class="btn" data-act="rs-back">Отмена</button><button class="btn p" data-act="rs-save">${d.date ? 'Назначить' : 'Провести'}</button></div>`;
 }
 function rsView(r) {
-  const rows = r.done ? (r.rows || []) : r.cats.map(catById).filter(Boolean).map(c => ({ cat: c.id, name: c.name, old: c.price, to: rsNew(c, r) }));
+  const rows = r.done ? (r.rows || []) : r.cats.map(catById).filter(Boolean).map(c => ({ cat: c.id, name: c.name, old: catPrice(c, r.pt), to: rsNew(c, r) }));
   const list = rows.map(x => `<div class="rsrow"><span class="rsn"><b>${esc(x.name)}</b></span><span class="num rso">${rub(x.old)}</span><span class="num rsw"><span class="muted">→</span> <b>${rub(x.to)}</b></span></div>`).join('');
   return `<div class="card rsset"><div class="rshead"><b>Переоценка №${r.no || ''}</b>${r.done ? '<span class="tag n">проведена</span>' : '<span class="tag w">ждёт даты</span>'}</div>
-      <dl class="spec"><dt>Что поменять</dt><dd>${esc(rsWhat(r))}${r.round ? ', с округлением до рубля' : ''}</dd><dt>Начало</dt><dd>${esc(rsAt(r.at))}</dd>${r.done ? `<dt>Проведена</dt><dd>${esc(rsAt(r.doneAt))}</dd>` : ''}<dt>Позиций</dt><dd>${rows.length}</dd>${r.by ? `<dt>Создал</dt><dd>${esc(r.by)}</dd>` : ''}</dl>
+      <dl class="spec"><dt>Вид цен</dt><dd>${esc((ptById(r.pt) || ptBase(r.org) || {}).name || '')}</dd><dt>Что поменять</dt><dd>${esc(rsWhat(r))}${r.round ? ', с округлением до рубля' : ''}</dd><dt>Начало</dt><dd>${esc(rsAt(r.at))}</dd>${r.done ? `<dt>Проведена</dt><dd>${esc(rsAt(r.doneAt))}</dd>` : ''}<dt>Позиций</dt><dd>${rows.length}</dd>${r.by ? `<dt>Создал</dt><dd>${esc(r.by)}</dd>` : ''}</dl>
       ${r.done ? '' : `<div><button class="btn bad" data-act="rs-del" data-id="${r.id}">${ico('trash')}Отменить документ</button></div>`}</div>
     <div class="muted sm" style="margin:0 2px 8px">${r.done ? 'Цена до и после, как было при проведении.' : 'Цена сейчас и после переоценки.'}</div>
     <div class="card flush rslist">${list || '<div class="empty">Позиций нет.</div>'}</div>`;
@@ -251,7 +252,7 @@ function saveResched() {
   if (!cats.length) { toast('Выберите хотя бы одну позицию'); return false; }
   if (!rsGood(d.mode, d.value)) { toast(d.mode === 'pct' ? 'Проверьте процент: он больше −100' : 'Проверьте цену'); return false; }
   if ((d.date || time) && !(d.date && /^([01]?\d|2[0-3]):[0-5]\d$/.test(time))) { toast('Укажите и дату, и время в виде 03:00'); return false; }
-  const r = { id: uid('rs'), no: rsNo(), org: S.org, cats, mode: d.mode, value: num(d.value), round: d.round, at: d.date ? d.date + 'T' + time.padStart(5, '0') : nowLocal(), done: false, by: ME, made: nowLocal() };
+  const r = { id: uid('rs'), no: rsNo(), org: S.org, pt: (ptById(d.pt) || ptBase(S.org)).id, cats, mode: d.mode, value: num(d.value), round: d.round, at: d.date ? d.date + 'T' + time.padStart(5, '0') : nowLocal(), done: false, by: ME, made: nowLocal() };
   if (d.date && r.at <= nowLocal()) { toast('Это время уже прошло. Оставьте дату пустой, чтобы поменять сразу.'); return false; }
   D.resched.push(r);
   if (d.date) logAct(`Назначена переоценка №${r.no} на ${rsAt(r.at)}, позиций ${cats.length}`, S.org, S.org); else runResched(r);
@@ -432,9 +433,16 @@ const GRIDS = {
     kids: { t: 'Вложенных', def: 1, cls: 'r num', csv: g => gKids(g.id).length, td: g => gKids(g.id).length || '' },
     use: { t: 'Позиций', def: 1, cls: 'r num', csv: g => g.n, td: g => g.n || '' },
   }, all: () => gWalk().map(([g]) => g.id) },
+  ptypes: { def: { k: 'name', d: 1 }, cols: {
+    name: { t: 'Название', must: 1, def: 1, cls: 'wrap', csv: p => p.name, fit: p => txW(p.name, fnt(700, 14)) + (p.base ? 90 : 0), td: p => `<b>${esc(p.name)}</b>${p.base ? ' <span class="tag">основной</span>' : ''}` },
+    note: { t: 'Описание', def: 1, cls: 'wrap muted', csv: p => p.note || '' },
+    menus: { t: 'Меню', def: 1, cls: 'r num', csv: p => ptMenus(p).length, td: p => ptMenus(p).length || '' },
+    set: { t: 'Своих цен', def: 1, cls: 'r num', csv: p => ptSet(p), td: p => (p.base ? '<span class="muted">из каталога</span>' : ptSet(p) || '') },
+  }, all: () => ptsOf(S.org).map(p => p.id) },
   resched: { cols: {
     no: { t: '№', must: 1, def: 1, cls: 'num', csv: r => +r.no || 0, td: r => `<b>№${r.no || ''}</b>` },
     at: { t: 'Начало', def: 1, cls: 'num', csv: r => rsAt(r.at), sort: r => r.at },
+    pt: { t: 'Вид цен', def: 1, csv: r => (ptById(r.pt) || ptBase(r.org) || {}).name || '' },
     what: { t: 'Что поменять', def: 1, csv: r => rsWhat(r), td: r => `<b>${esc(rsWhat(r))}</b>` },
     cats: { t: 'Позиции', def: 1, cls: 'wrap', csv: r => r.cats.map(id => (catById(id) || { name: '—' }).name).join(', '), fit: () => 150,
       td: r => { const n = r.cats.map(id => (catById(id) || { name: '—' }).name); return esc(n.slice(0, 3).join(', ')) + (n.length > 3 ? ` <span class="muted">и ещё ${n.length - 3}</span>` : ''); } },
@@ -450,7 +458,7 @@ function gridCard(tbl, rows, bar, dbl, empty) {
 const xlsBtn = (a, n) => ({ a, i: 'excel', t: 'Выгрузить список в Excel', c: 'g', dis: !n });
 
 function pCatalog() {
-  const v = catView(), [acts, body] = ({ items: cItems, resched: cResched, units: () => cDict('units'), vats: () => cDict('vats'), packs: cPacks, groups: cGroups }[v])();
+  const v = catView(), [acts, body] = ({ items: cItems, resched: cResched, ptypes: cPtypes, units: () => cDict('units'), vats: () => cDict('vats'), packs: cPacks, groups: cGroups }[v])();
   return pane(head(CAT_VIEWS.find(x => x[0] === v)[1], acts, S.org, 'Справочники') + `<div class="cviews">${tabbar(CAT_VIEWS, v, 'cview')}</div>` + body);
 }
 
@@ -515,7 +523,8 @@ function catForm(c, isNew) {
       <div class="frow"><div class="field"><label for="f-unit">Единица</label><select class="input" id="f-unit" name="unit">${D.units.map(u => `<option ${u === c.unit ? 'selected' : ''}>${esc(u)}</option>`).join('')}</select></div>
         <div class="field"><label for="f-pack">Фасовка</label><select class="input" id="f-pack" name="pack"><option value="">Без фасовки</option>${packs.map(p => `<option value="${p.id}" ${p.id === c.pack ? 'selected' : ''}>${esc(p.name)}</option>`).join('')}</select><span class="hint">Если выбрана фасовка, единица берётся из неё.</span></div></div>
       <div class="frow"><div class="field"><label for="f-vat">НДС</label><select class="input" id="f-vat" name="vat">${D.vats.map(u => `<option ${u === c.vat ? 'selected' : ''}>${esc(u)}</option>`).join('')}</select></div>
-        <div class="field"><label for="f-price">Цена за единицу, ₽</label><input class="input" id="f-price" name="price" inputmode="decimal" value="${c.price === '' ? '' : c.price}"></div></div>
+        <div class="field"><label for="f-price">${ptsOf(S.org).length > 1 ? `Цена «${esc(ptBase(S.org).name)}», ₽` : 'Цена за единицу, ₽'}</label><input class="input" id="f-price" name="price" inputmode="decimal" value="${c.price === '' ? '' : c.price}"></div></div>
+      ${ptsOf(S.org).filter(p => !p.base).length ? `<div class="frow ptp">${ptsOf(S.org).filter(p => !p.base).map(p => `<div class="field"><label for="f-pt${p.id}">Цена «${esc(p.name)}», ₽</label><input class="input" id="f-pt${p.id}" name="pt_${p.id}" inputmode="decimal" placeholder="Как основная" value="${c.prices && c.prices[p.id] != null ? c.prices[p.id] : ''}"></div>`).join('')}</div>` : ''}
       ${isNew ? '' : c.archived ? `<button type="button" class="btn" data-act="cat-restore" data-id="${c.id}">${ico('undo')}Вернуть из архива</button>` : `<button type="button" class="btn bad" data-act="cat-del" data-id="${c.id}">${ico('trash')}Удалить или убрать в архив</button>`}
     </div>
     <div class="fpane" data-p="bc">
@@ -578,8 +587,10 @@ function saveCat(fd, c) {
   if (dup) { showPane('bc'); toast('Такой штрихкод уже у «' + dup.name + '»'); return false; }
   const nutr = {};
   for (const k of ['p', 'f', 'c', 'kcal']) { const raw = String(fd.get('n' + k)).trim(); if (raw === '') { nutr[k] = ''; continue; } const v = num(raw); if (!(v >= 0)) { showPane('nutr'); toast('БЖУ: введите числа, не меньше нуля'); return false; } nutr[k] = v; }
+  const prices = {};
+  for (const p of ptsOf(S.org).filter(x => !x.base)) { const raw = String(fd.get('pt_' + p.id) ?? '').trim(); if (raw === '') continue; const v = num(raw); if (!(v >= 0)) { showPane('main'); toast(`Цена «${p.name}»: введите число`); return false; } prices[p.id] = v; }
   const pk = D.packs.find(p => p.id === fd.get('pack'));
-  const data = { code, name, print: String(fd.get('print')).trim(), type: fd.get('type'), group: fd.get('group') || '', unit: pk ? pk.unit : fd.get('unit'), pack: pk ? pk.id : '', vat: fd.get('vat'), price, barcodes: bcs, photo: fd.get('photo') || '', nutr, tech: { comp: String(fd.get('comp')).trim(), desc: String(fd.get('desc')).trim() } };
+  const data = { prices, code, name, print: String(fd.get('print')).trim(), type: fd.get('type'), group: fd.get('group') || '', unit: pk ? pk.unit : fd.get('unit'), pack: pk ? pk.id : '', vat: fd.get('vat'), price, barcodes: bcs, photo: fd.get('photo') || '', nutr, tech: { comp: String(fd.get('comp')).trim(), desc: String(fd.get('desc')).trim() } };
   if (c) { Object.assign(c, data); logAct(`Изменена позиция каталога «${name}»`, S.org, S.org); }
   else { D.cat.push({ id: uid('c'), org: S.org, archived: false, hist: false, ...data }); logAct(`В каталог добавлено «${name}»`, S.org, S.org); }
 }
@@ -625,6 +636,26 @@ const delOpt = (id, ic, t, d, bad) => `<button type="button" class="dopt${bad ? 
 const delList = (names, more) => names.length > 1 ? `<ul class="dlist">${names.slice(0, 8).map(n => `<li>${n}</li>`).join('')}${names.length > 8 ? `<li class="muted">и ещё ${names.length - 8}</li>` : ''}</ul>` : more ? `<p class="muted">${more}</p>` : '';
 function delAsk(title, body, opts, run) { DEL_DO = run; openModal({ title, cancel: 'Отмена', body: body + `<div class="dopts">${opts}</div>` }); }
 const delDone = (tbl, msg) => { if (S.sel && S.sel.tbl === tbl) S.sel = null; DEL_DO = null; closeModal(); save(); render(); toast(msg); };
+
+/* виды цен: розничная, для сотрудников, для другой столовой. Меню берёт цены своего вида */
+const ptMenus = p => D.menus.filter(m => m.org === p.org && menuPt(m) === p);
+const ptSet = p => (p.base ? 0 : D.cat.filter(c => c.org === p.org && c.prices && c.prices[p.id] != null).length);
+function cPtypes() {
+  const rows = ptsOf(S.org);
+  return ['', `<div class="note">${ico('info')}<span>Вид цен — набор цен для группы меню: розничная, для сотрудников, для другой столовой. У каждого меню выбирается вид цен, и все меню одного вида продают по одним ценам. Основной вид — цена из карточки каталога. Цены других видов задаются в карточке позиции и переоценкой; если не задана, берётся основная.</span></div>` + gridCard('ptypes', rows, stdBar('pt', rows.length, 1), 'pt-edit', 'Видов цен пока нет.')];
+}
+const ptForm = p => `<div class="field"><label for="f-name">Название</label><input class="input" id="f-name" name="name" placeholder="Например: Для сотрудников" value="${esc(p.name)}"></div>
+  <div class="field"><label for="f-note">Описание</label><input class="input" id="f-note" name="note" placeholder="Где действует" value="${esc(p.note || '')}"></div>`;
+function savePt(fd, p, from) {
+  const name = String(fd.get('name')).trim(), note = String(fd.get('note')).trim();
+  if (!name) { toast('Введите название'); return false; }
+  if (ptsOf(S.org).some(x => x !== p && x.name.toLowerCase() === name.toLowerCase())) { toast('Такой вид цен уже есть'); return false; }
+  if (p) { Object.assign(p, { name, note }); logAct(`Изменён вид цен «${name}»`, S.org, S.org); return; }
+  const n = { id: uid('pt'), org: S.org, name, note };
+  D.ptypes.push(n);
+  if (from) D.cat.forEach(c => { if (c.org === S.org && (from.base || (c.prices && c.prices[from.id] != null))) c.prices[n.id] = catPrice(c, from.id); });
+  logAct(`Добавлен вид цен «${name}»${from ? ` (копия «${from.name}»)` : ''}`, S.org, S.org);
+}
 
 /* фасовка: банка 300 г, бутылка 0,5 л */
 const packUse = id => D.cat.filter(c => c.pack === id).length;
@@ -831,16 +862,18 @@ function menuBar({ sc, ms, m }) {
   const seg = ms.length ? `<div class="mdd"><button class="mdd-b${S.menuDd ? ' open' : ''}" data-act="menu-dd" aria-haspopup="listbox" aria-expanded="${!!S.menuDd}">${ico('menu')}<b>${esc(m.name)}</b>${ico('chev')}</button>${S.menuDd ? `<div class="mdd-l" role="listbox">${ms.map(x => `<button class="mdd-i${x === m ? ' on' : ''}" role="option" aria-selected="${x === m}" data-act="menu-pick" data-id="${x.id}"><span>${esc(x.name)}</span><em>${menuKassas(x).length ? kassaWord(menuKassas(x).length) : 'нигде'}</em>${x === m ? ico('check') : ''}</button>`).join('')}</div>` : ''}</div>` : '<span class="muted">Меню ещё нет</span>';
   let info = '';
   if (m) {
-    const n = menuKassas(m).length;
-    info = `<div class="mb-in"><button class="btn lnk" data-act="menu-where" data-tip="Где применено: открыть список мест">${ico('tree')}${n ? `Действует на ${kassaWord(n)}` : 'Нигде не применено'}</button>
-      <div class="mb-a"><button class="ibtn" data-act="menu-ren" data-tip="Переименовать" aria-label="Переименовать меню">${ico('pencil')}</button><button class="ibtn" data-act="menu-copy" data-tip="Копия меню" aria-label="Копия меню">${ico('copy')}</button><button class="ibtn bad" data-act="menu-del" data-tip="Удалить меню" aria-label="Удалить меню">${ico('trash')}</button></div></div>`;
+    const n = menuKassas(m).length, pts = ptsOf(m.org), pt = menuPt(m);
+    info = `<button class="btn lnk" data-act="menu-where" data-tip="Где применено: открыть список мест">${ico('tree')}${n ? `Действует на ${kassaWord(n)}` : 'Нигде не применено'}</button>
+      <label class="mb-pt" data-tip="Цены, по которым продаёт это меню. Виды цен — в каталоге">Вид цен<select class="input" id="menu-pt">${pts.map(p => `<option value="${p.id}" ${p === pt ? 'selected' : ''}>${esc(p.name)}</option>`).join('')}</select></label>`;
   }
+  const tb = (a, i, t, c = '') => `<button class="tb ${c}" data-act="${a}" data-tip="${t}" aria-label="${t}">${ico(i)}</button>`;
+  const acts = `<div class="mb-a">${tb('menu-new', 'plus', 'Создать новое меню', 'g big')}${m ? tb('menu-ren', 'pencil', 'Переименовать меню') + tb('menu-copy', 'copy-plus', 'Создать копию меню') + tb('menu-del', 'trash', 'Удалить меню', 'r') : ''}</div>`;
   const kinfo = onK ? `<div class="mb-k"><span>Касса «${esc(nameOf(sc))}»: ${own ? `работает по меню «${esc(own.name)}»${own === m ? '' : ', вы смотрите другое'}` : 'меню не назначено'}.</span><button class="btn sm" data-act="menu-set" data-id="${sc}">${own ? 'Сменить меню кассы' : 'Назначить меню'}</button></div>` : '';
-  return `<div class="card mbar"><div class="mb-top">${seg}<button class="btn" data-act="menu-new">${ico('plus')}Новое меню</button></div>${info}${kinfo}</div>`;
+  return `<div class="card mbar"><div class="mb-top">${seg}${acts}${info}</div>${kinfo}</div>`;
 }
 function pMenu() {
   const c = menuCtx(), m = c.m, SUB = { day: mDay, combo: mCombo, keys: () => ['', ''] /* вместо страницы открывается окно, см. hkWin */ };
-  const [acts, body] = !m ? ['', '<div class="card"><div class="empty">Меню ещё нет. Нажмите «Новое меню».</div></div>'] : SUB[S.mtab] ? SUB[S.mtab](m) : ['', soon(SOON[S.mtab])];
+  const [acts, body] = !m ? ['', '<div class="card"><div class="empty">Меню ещё нет. Нажмите «+» — «Создать новое меню».</div></div>'] : SUB[S.mtab] ? SUB[S.mtab](m) : ['', soon(SOON[S.mtab])];
   return [acts, menuBar(c) + menuSeg() + body];
 }
 function mDay(m) {
@@ -867,12 +900,12 @@ function mDay(m) {
 }
 /* окно «Добавить позицию»: слева группы справочника (как в горячих клавишах), справа поиск и список с галочками */
 const secOfCat = c => { for (const id of gAnc(c.group)) { const n = gById(id).name; if (SECTIONS.includes(n)) return n; } return 'Прочее'; };
-function menuPickBody(list, pre) {
+function menuPickBody(list, pre, have = new Set(), pt = null) {
   const cnt = gCounts(list), g0 = gWalk().find(([g]) => g.name === pre && cnt[g.id]);
   const side = gWalk().filter(([g]) => cnt[g.id]).map(([g, d]) => `<button type="button" class="pks ${g0 && g0[0] === g ? 'on' : ''}" style="--d:${d}" data-act="hk-pks" data-s="${g.id}">${ico('folder')}<span>${esc(g.name)}</span><em>${cnt[g.id]}</em></button>`).join('');
   return `<div class="pkw"><div class="pkside"><button type="button" class="pks ${g0 ? '' : 'on'}" data-act="hk-pks" data-s="">${ico('menu')}<span>Все позиции</span><em>${list.length}</em></button>${side}${cnt.none ? `<button type="button" class="pks" data-act="hk-pks" data-s="none">${ico('box')}<span>Без группы</span><em>${cnt.none}</em></button>` : ''}</div>
-    <div class="pkmain"><input class="input" id="pk-q" type="search" placeholder="Поиск по названию" aria-label="Поиск позиции"><div class="pkbar"><span class="muted sm" id="pk-n"></span><button type="button" class="btn sm" data-act="hk-pka">Выбрать всё найденное</button></div>
-    <div class="pklist">${list.map(c => `<label class="pk" data-s="${gOwn(c) === 'none' ? 'none' : gAnc(c.group).join('|')}" data-n="${esc(c.name.toLowerCase())}"><input type="checkbox" name="d" value="${c.id}"><span class="pn">${esc(c.name)}<small class="muted">${esc(catTypeName(c.type))}</small></span><b class="num">${rub(c.price)}</b></label>`).join('')}<div class="muted" id="pk-empty" hidden>Ничего не найдено.</div></div>
+    <div class="pkmain"><input class="input" id="pk-q" type="search" placeholder="Поиск: название, код, штрихкод" aria-label="Поиск позиции"><div class="pkbar"><span class="muted sm" id="pk-n"></span><button type="button" class="btn sm" data-act="hk-pka">Выбрать всё найденное</button></div>
+    <div class="pklist">${list.map(c => `<label class="pk" data-s="${gOwn(c) === 'none' ? 'none' : gAnc(c.group).join('|')}" data-n="${esc([c.name, c.code, ...(c.barcodes || [])].join(' ').toLowerCase())}"${have.has(c.id) ? ' data-tip="Уже в этом меню"' : ''}><input type="checkbox" name="d" value="${c.id}"${have.has(c.id) ? ' checked disabled' : ''}><span class="pn">${esc(c.name)}<small class="muted">${c.code ? esc(c.code) + ' · ' : ''}${esc(catTypeName(c.type))}${have.has(c.id) ? ' · уже в меню' : ''}</small></span><b class="num">${rub(catPrice(c, pt))}</b></label>`).join('')}<div class="muted" id="pk-empty" hidden>Ничего не найдено.</div></div>
     <div class="pkfoot"><label for="f-sec">Раздел меню</label><select class="input" id="f-sec" name="sec"><option value="">Как в справочнике (по группе)</option>${SECTIONS.map(x => `<option ${x === pre ? 'selected' : ''}>${x}</option>`).join('')}</select></div></div></div>`;
 }
 /* Позиция меню = карточка справочника + раздел + коэффициент + (необязательно) своя цена меню */
@@ -1474,7 +1507,7 @@ const A = {
   org(el) { S.org = el.dataset.id; S.node = null; S.opened = {}; S.orgOpen = false; render(); },
   neworg() {
     S.orgOpen = false; render();
-    askName('Новая организация', '', v => { const id = uid('o'); D.orgs.push({ id, name: v }); D.profiles.push({ id: uid('p'), org: id, name: 'Кассир', rights: ['sale', 'shift'] }); S.org = id; S.node = null; logAct('Создана организация «' + v + '»', id, id); });
+    askName('Новая организация', '', v => { const id = uid('o'); D.orgs.push({ id, name: v }); D.ptypes.push({ id: uid('pt'), org: id, name: 'Розничная', note: 'Цена из карточки каталога', base: true }); D.profiles.push({ id: uid('p'), org: id, name: 'Кассир', rights: ['sale', 'shift'] }); S.org = id; S.node = null; logAct('Создана организация «' + v + '»', id, id); });
   },
   theme() { const l = document.documentElement.dataset.theme === 'light'; if (l) delete document.documentElement.dataset.theme; else document.documentElement.dataset.theme = 'light'; try { localStorage.setItem('asoft-mgr-theme', l ? 'dark' : 'light'); } catch (_) {} render(); },
   reset() { openModal({ title: 'Сбросить демо-данные?', body: '<p class="muted">Все ваши правки в этой тестовой версии пропадут, вернётся исходный набор.</p>', label: 'Сбросить', danger: true, save: () => { resetData(); S.org = D.orgs[0].id; S.node = null; } }); },
@@ -1577,10 +1610,9 @@ const A = {
   },
   'item-add'(el) {
     const m = menuCtx().m, have = new Set(D.items.filter(i => i.menu === m.id).map(i => i.cat));
-    const list = D.cat.filter(c => c.org === S.org && !c.archived && !have.has(c.id)).sort(byName), pre = el.dataset.s || S.msec || '';
-    if (!D.cat.some(c => c.org === S.org && !c.archived)) { toast('Сначала добавьте позиции в каталог'); return; }
-    if (!list.length) { toast('Всё из справочника уже в этом меню'); return; }
-    openModal({ title: 'Добавить в меню «' + m.name + '»', sheet: true, label: 'Добавить', body: menuPickBody(list, pre), save: fd => {
+    const list = D.cat.filter(c => c.org === S.org && !c.archived).sort(byName), pre = el.dataset.s || S.msec || '';
+    if (!list.length) { toast('Сначала добавьте позиции в каталог'); return; }
+    openModal({ title: 'Добавить в меню «' + m.name + '» из каталога', sheet: true, label: 'Добавить', body: menuPickBody(list, pre, have, menuPt(m).id), save: fd => {
       const ids = fd.getAll('d').filter(id => !have.has(id)), forced = String(fd.get('sec'));
       if (!ids.length) { toast('Отметьте хотя бы одну позицию'); return false; }
       const names = ids.map(id => { const c = catById(id); D.items.push({ id: uid('i'), menu: m.id, cat: id, coef: 1, section: forced || secOfCat(c), price: null }); c.hist = true; return c.name; });
@@ -1704,6 +1736,25 @@ const A = {
   },
   'dict-csv'(el) { const k = el.closest('[data-tbl]').dataset.tbl; xlsxOut(DICT[k].editT, k, sortRows(k, D[k].map(n => ({ id: n })))); },
   'del-do'(el) { if (DEL_DO) DEL_DO(el.dataset.id); },
+  'pt-add'() { openModal({ title: 'Новый вид цен', body: ptForm({ name: '', note: '' }), save: fd => savePt(fd, null) }); },
+  'pt-copy'() { const p = ptById(selOf('ptypes')[0]); if (p) openModal({ title: 'Новый вид цен (копия)', body: ptForm({ name: p.name + ' (копия)', note: p.note }) + '<p class="muted sm">Цены скопируются из «' + esc(p.name) + '».</p>', save: fd => savePt(fd, null, p) }); },
+  'pt-edit'(el) { const p = ptById(el.dataset.id); if (p) openModal({ title: p.name, body: ptForm(p), save: fd => savePt(fd, p) }); },
+  'pt-del-sel'() {
+    const ps = selOf('ptypes').map(ptById).filter(p => p && !p.base), base = ptBase(S.org);
+    if (!ps.length) { toast('Основной вид цен удалить нельзя'); return; }
+    const ids = ps.map(p => p.id), ms = D.menus.filter(m => ids.includes(m.pt)), rest = ptsOf(S.org).filter(p => !ids.includes(p.id)), one = ps.length === 1 ? ps[0] : null;
+    const where = p => [ptMenus(p).length && `меню: ${ptMenus(p).length}`, ptSet(p) && `своих цен: ${ptSet(p)}`].filter(Boolean).join(', ') || 'не используется';
+    delAsk(one ? `Удалить «${one.name}»?` : `Удалить видов цен: ${ps.length}?`, delList(ps.map(p => `<b>${esc(p.name)}</b><span class="muted"> · ${where(p)}</span>`), one && `Используется — ${where(one)}.`)
+      + (ms.length ? `<div class="field" style="margin-top:12px"><label for="f-to">В меню заменить на</label><select class="input" id="f-to">${rest.map(x => `<option value="${x.id}" ${x === base ? 'selected' : ''}>${esc(x.name)}</option>`).join('')}</select></div>` : ''),
+      delOpt('del', 'trash', ms.length ? 'Заменить в меню и удалить' : 'Удалить', `${ms.length ? 'Меню перейдут на выбранный вид цен. ' : ''}Свои цены этого вида пропадут. Отменить нельзя.`, 1),
+      () => {
+        const to = ($('#f-to') || {}).value || base.id;
+        ms.forEach(m => { m.pt = to; }); D.cat.forEach(c => ids.forEach(id => { if (c.prices) delete c.prices[id]; }));
+        D.ptypes = D.ptypes.filter(p => !ids.includes(p.id)); logAct(`Удалены виды цен: ${ps.map(p => '«' + p.name + '»').join(', ')}`, S.org, S.org); delDone('ptypes', `Удалено: ${ps.length}`);
+      });
+  },
+  'pt-csv'() { xlsxOut('Виды цен', 'ptypes', sortRows('ptypes', ptsOf(S.org))); },
+  'menu-pt'(el) { const m = menuCtx().m, p = ptById(el.value); if (!m || !p) return; m.pt = p.id; logAct(`Меню «${m.name}»: вид цен «${p.name}»`, mScope(m), S.org); save(); render(); },
   'pack-add'() { openModal({ title: 'Новая фасовка', body: packForm({ name: '', qty: '', unit: D.units[0] }), save: fd => savePack(fd, null) }); },
   'pack-copy'() { const p = D.packs.find(x => x.id === selOf('packs')[0]); if (p) openModal({ title: 'Новая фасовка', body: packForm({ ...p, name: p.name + ' (копия)' }), save: fd => savePack(fd, null) }); },
   'pack-edit'(el) { const p = D.packs.find(x => x.id === el.dataset.id); openModal({ title: p.name, body: packForm(p), save: fd => savePack(fd, p) }); },
@@ -1725,7 +1776,7 @@ const A = {
   'rs-del-sel'() { const r = D.resched.find(x => x.id === selOf('resched')[0]); if (!r) return; if (r.done) { toast('Проведённую переоценку отменить нельзя: цены уже поменялись'); return; } A['rs-del']({ dataset: { id: r.id } }); },
   'rs-csv'() { xlsxOut('Переоценки', 'resched', rsList()); },
   /* переоценка */
-  'rs-new'() { S.rsd = { sel: [], mode: 'pct', value: '', round: true, date: '', time: '', q: '', ty: '', grp: '' }; S.rsv = null; render(); },
+  'rs-new'() { S.rsd = { pt: ptBase(S.org).id, sel: [], mode: 'pct', value: '', round: true, date: '', time: '', q: '', ty: '', grp: '' }; S.rsv = null; render(); },
   'rs-back'() { S.rsd = null; S.rsv = null; render(); },
   'rs-open'(el) { S.rsv = el.dataset.id; render(); },
   'rs-del'(el) {
@@ -2080,11 +2131,13 @@ document.addEventListener('change', e => {
   const k = e.target.dataset.rsd; if (!k || !S.rsd) return;
   S.rsd[k] = e.target.type === 'checkbox' ? e.target.checked : e.target.value; RS_KEEP = true; render();
 });
-document.addEventListener('change', e => { if (e.target.closest && e.target.closest('.pklist')) pkFilter(); });
+document.addEventListener('change', e => { if (e.target.closest && e.target.closest('.pklist')) pkFilter(); if (e.target.id === 'menu-pt') A['menu-pt'](e.target); });
 document.addEventListener('submit', e => { if (e.target.id === 'mform') { e.preventDefault(); submitModal(); } });
-/* поиск каталога ищет по Enter, но стёртое поле сразу показывает весь список (крестик и Escape тоже стирают) */
-const cqReset = el => { if (el.value || !S.cq) return; S.cq = ''; render(); const f = $('[data-chg="cq"]'); if (f) f.focus(); };
-document.addEventListener('input', e => { if (e.target.matches && e.target.matches('[data-chg="cq"]')) cqReset(e.target); if (e.target.id === 'pk-q') pkFilter(); if (e.target.id === 'find-q') findShow(); if (e.target.matches('textarea.input')) grow(e.target); });
+/* поиск каталога ищет с первой буквы, на каждую следующую уточняет; курсор остаётся в поле */
+let CQ_T = 0;
+const cqRun = v => { clearTimeout(CQ_T); if (v === (S.cq || '')) return; S.cq = v; S.cpage = 0; render(); const f = $('[data-chg="cq"]'); if (f) { f.focus(); f.setSelectionRange(f.value.length, f.value.length); } };
+const cqReset = el => cqRun(el.value);
+document.addEventListener('input', e => { if (e.target.matches && e.target.matches('[data-chg="cq"]')) { const v = e.target.value; clearTimeout(CQ_T); CQ_T = setTimeout(() => cqRun(v), v ? 120 : 0); } if (e.target.id === 'pk-q') pkFilter(); if (e.target.id === 'find-q') findShow(); if (e.target.matches('textarea.input')) grow(e.target); });
 document.addEventListener('keydown', e => {
   if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); openFind(); return; }
   if ($('#find-q')) {

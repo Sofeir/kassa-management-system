@@ -272,6 +272,7 @@ const PRODUCT_GROUPS = { cp1: 'Овощи', cp2: 'Мясо', cp3: 'Бакале�
 function initDict(d) {
   if (!d.units) d.units = ['порция', 'шт', 'г', 'кг', 'мл', 'л'];
   if (!d.vats) d.vats = ['Без НДС', '0%', '10%', '20%'];
+  if (!d.ptypes) d.ptypes = d.orgs.map((o, i) => ({ id: 'pt' + (i + 1), org: o.id, name: 'Розничная', note: 'Цена из карточки каталога', base: true }));
   d.cat.forEach(c => { // у позиции могла быть единица или НДС, которых нет в списке
     if (c.unit && !d.units.includes(c.unit)) d.units.push(c.unit);
     if (c.vat && !d.vats.includes(c.vat)) d.vats.push(c.vat);
@@ -298,6 +299,7 @@ function initDict(d) {
     if (c.hist === undefined) c.hist = d.items.some(i => i.cat === c.id);
     if (!c.nutr) c.nutr = { p: '', f: '', c: '', kcal: '' };
     if (!c.tech) c.tech = { comp: '', desc: '' };
+    if (!c.prices) c.prices = {};
   });
   // код позиции для кассы: число, одно на всё предприятие; старым позициям раздаём по порядку
   let n = d.cat.reduce((m, c) => Math.max(m, +c.code || 0), 0);
@@ -372,7 +374,13 @@ const CAT_TYPES = [['dish', 'Блюдо'], ['semi', 'Полуфабрикат'],
 const catById = id => D.cat.find(c => c.id === id);
 const itemName = it => (catById(it.cat) || { name: '—' }).name;
 // цена в меню: своя, если задана, иначе цена справочника за единицу × коэффициент (100 г из литра = 0,1)
-const itemPrice = it => it.price != null ? it.price : Math.round(((catById(it.cat) || { price: 0 }).price) * (it.coef || 1) * 100) / 100;
+/* виды цен: основной вид (base) — цена из карточки каталога c.price, у остальных цена в c.prices[вид]; если не задана — как в основном */
+const ptsOf = org => D.ptypes.filter(p => p.org === org);
+const ptBase = org => ptsOf(org).find(p => p.base) || ptsOf(org)[0];
+const ptById = id => D.ptypes.find(p => p.id === id);
+const menuPt = m => (m && ptById(m.pt)) || ptBase(m ? m.org : S.org);
+const catPrice = (c, pt) => { const v = c && pt && c.prices ? c.prices[pt] : null; return v != null && v !== '' ? v : c ? c.price : 0; };
+const itemPrice = it => it.price != null ? it.price : Math.round(catPrice(catById(it.cat), (menuPt(D.menus.find(m => m.id === it.menu)) || {}).id) * (it.coef || 1) * 100) / 100;
 
 /* ---------- дерево ---------- */
 const isOrg = id => D.orgs.some(o => o.id === id);

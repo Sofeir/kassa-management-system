@@ -282,6 +282,22 @@ function gCounts(list) {
 }
 const groupSel = (name, cur, skip = [], root = 'Без категории') => `<select class="input" id="f-${name}" name="${name}"><option value="">${root}</option>${gWalk().filter(([g]) => !skip.includes(g.id)).map(([g]) => `<option value="${g.id}" ${g.id === cur ? 'selected' : ''}>${esc(gPath(g.id))}</option>`).join('')}</select>`;
 
+/* общая полоса значков над таблицей/деревом; выбранные строки хранятся в S.sel = {tbl, ids, anchor}.
+   need: '' всегда доступна, '1' ровно одна строка, '+' хотя бы одна */
+const selOf = tbl => (S.sel && S.sel.tbl === tbl ? S.sel.ids : []);
+const needOk = (need, n) => !need || (need === '1' ? n === 1 : n > 0);
+const tbar = (tbl, items) => `<div class="tbar" data-tbl="${tbl}">${items.map(it => it === '|' ? '<span class="sep"></span>' : `<button type="button" class="tb ${it.c || ''}" data-act="${it.a}" ${it.id != null ? `data-id="${esc(it.id)}"` : ''} data-need="${it.need || ''}" data-tip="${it.t}" aria-label="${it.t}" ${needOk(it.need, selOf(tbl).length) && !it.dis ? '' : 'disabled'}>${ico(it.i)}</button>`).join('')}</div>`;
+function rowPick(tr, e) {
+  const tbl = tr.closest('table').dataset.tbl, rows = [...tr.closest('table').querySelectorAll('tr[data-row]')], id = tr.dataset.row;
+  let ids = selOf(tbl), anchor = S.sel && S.sel.tbl === tbl ? S.sel.anchor : id;
+  if (e.shiftKey) { const a = rows.findIndex(r => r.dataset.row === anchor), b = rows.indexOf(tr); ids = rows.slice(Math.min(a, b), Math.max(a, b) + 1).map(r => r.dataset.row); }
+  else if (e.ctrlKey || e.metaKey) { ids = ids.includes(id) ? ids.filter(x => x !== id) : ids.concat(id); anchor = id; }
+  else { ids = [id]; anchor = id; }
+  S.sel = { tbl, ids, anchor };
+  rows.forEach(r => r.classList.toggle('sel', ids.includes(r.dataset.row)));
+  document.querySelectorAll(`.tbar[data-tbl="${tbl}"] .tb:not([data-need=""])`).forEach(b => { b.disabled = !needOk(b.dataset.need, ids.length); });
+}
+
 function pCatalog() {
   const v = catView(), [acts, body] = ({ items: cItems, resched: cResched, units: () => cDict('units'), vats: () => cDict('vats'), packs: cPacks, groups: cGroups }[v])();
   return pane(head(CAT_VIEWS.find(x => x[0] === v)[1], acts, S.org, 'Справочники') + `<div class="cviews">${tabbar(CAT_VIEWS, v, 'cview')}</div>` + body);
@@ -303,25 +319,25 @@ function cItems() {
     const kids = gKids(g.id).length > 0, open = kids && ((S.gopen || {})[g.id] ?? (d === 0 || anc.includes(g.id)));
     return `<div class="tn d${d + 1} ${S.cgrp === g.id ? 'on' : ''}" data-act="gpick" data-id="${g.id}"><button class="fold ${kids ? '' : 'none'} ${open ? '' : 'shut'}" data-act="gfold" data-id="${g.id}" aria-label="Свернуть или развернуть">${ico('chev')}</button><span class="nm">${esc(g.name)}</span><span class="cnt">${counts[g.id] || 0}</span></div>` + (open ? rec(g.id, d + 1) : '');
   }).join('');
-  const tree = `<nav class="ctree" aria-label="Категории">
+  const realG = !!S.cgrp && S.cgrp !== 'none';
+  const tree = `<nav class="ctree" aria-label="Категории">${tbar('grp', [{ a: 'cg-add', i: 'folder-plus', t: 'Добавить группу', c: 'g', id: realG ? S.cgrp : '' }, { a: 'cg-edit', i: 'pencil', t: 'Изменить группу', c: 'y', id: S.cgrp, dis: !realG }, { a: 'cg-del', i: 'close', t: 'Удалить группу', c: 'r', id: S.cgrp, dis: !realG }])}
     <div class="tn root ${!S.cgrp ? 'on' : ''}" data-act="gpick" data-id="">${ico('list')}<span class="nm">Все позиции</span><span class="cnt">${counts.all}</span></div>${rec('', 0)}
     ${counts.none ? `<div class="tn root ${S.cgrp === 'none' ? 'on' : ''}" data-act="gpick" data-id="none">${ico('box')}<span class="nm">Без категории</span><span class="cnt">${counts.none}</span></div>` : ''}</nav>`;
 
   const seg = `<div class="seg">${[['', 'Все']].concat(CAT_TYPES).map(([id, l]) => `<button class="${ty === id ? 'on' : ''}" data-act="tab" data-key="ctype" data-id="${id}">${l}${id ? ` <span class="muted">${all.filter(c => c.type === id).length}</span>` : ''}</button>`).join('')}</div>`;
   const body = shown.map(c => {
-    const used = catUsed(c.id), pk = D.packs.find(p => p.id === c.pack), lock = c.hist;
+    const used = catUsed(c.id), pk = D.packs.find(p => p.id === c.pack);
     const meta = [c.group && gById(c.group) ? gPath(c.group) : '', pk ? pk.name : '', used ? `в меню: ${used}` : ''].filter(Boolean);
-    return `<tr class="${c.archived ? 'dim' : ''}"><td class="ph-c">${c.photo ? `<img class="thumb" src="${esc(c.photo)}" alt="">` : `<span class="thumb none">${ico('photo')}</span>`}</td>
+    return `<tr class="${c.archived ? 'dim' : ''}${selOf('cat').includes(c.id) ? ' sel' : ''}" data-row="${c.id}" data-dbl="cat-edit" data-id="${c.id}"><td class="ph-c">${c.photo ? `<img class="thumb" src="${esc(c.photo)}" alt="">` : `<span class="thumb none">${ico('photo')}</span>`}</td>
       <td><b>${esc(c.name)}</b>${c.archived ? ' <span class="tag n">в архиве</span>' : ''}${meta.length ? `<div class="muted sm">${esc(meta.join(' · '))}</div>` : ''}${c.barcodes.length ? `<div>${c.barcodes.map(b => `<span class="bc">${esc(b)}</span>`).join('')}</div>` : ''}</td>
       <td><span class="tag ${c.type === 'dish' ? '' : 'n'}">${catTypeName(c.type)}</span></td>
-      <td class="r num"><b>${rub(c.price)}</b><div class="muted sm">за ${esc(c.unit)}</div></td>
-      <td class="acts"><button class="ibtn" data-act="cat-edit" data-id="${c.id}" title="Изменить">${ico('pencil')}</button>${c.archived ? `<button class="ibtn" data-act="cat-restore" data-id="${c.id}" title="Вернуть из архива">${ico('undo')}</button>` : `<button class="ibtn bad" data-act="cat-del" data-id="${c.id}" title="${lock ? 'Убрать в архив' : 'Удалить позицию'}">${ico(lock ? 'box' : 'trash')}</button>`}</td></tr>`;
+      <td class="r num"><b>${rub(c.price)}</b><div class="muted sm">за ${esc(c.unit)}</div></td></tr>`;
   }).join('');
   const pager = `<div class="pager"><span class="muted">${rows.length ? `Показано ${from + 1}–${from + shown.length} из ${rows.length}` : ''}</span>${pages > 1 ? `<span class="grow"></span><button class="btn sm" data-act="cpage" data-id="-1" ${S.cpage ? '' : 'disabled'}>${ico('chev', 'back')}Назад</button><span class="muted">${S.cpage + 1} из ${pages}</span><button class="btn sm" data-act="cpage" data-id="1" ${S.cpage < pages - 1 ? '' : 'disabled'}>Дальше${ico('chev', 'fwd')}</button>` : ''}</div>`;
   const main = `<div class="cmain">
     <div class="cbar">${seg}<div class="acts"><label class="chk"><input type="checkbox" data-chg="carch" ${arch ? 'checked' : ''}><span>Показать архивные</span></label><input class="input" style="width:230px" type="search" placeholder="Название или штрихкод" aria-label="Поиск по каталогу" data-chg="cq" value="${esc(S.cq || '')}"></div></div>
-    <div class="card flush">${rows.length ? `<table class="cat"><tr><th></th><th>Название</th><th>Тип</th><th class="r">Цена</th><th class="acts"></th></tr>${body}</table>` : `<div class="empty">${all.length ? 'Ничего не найдено.' : 'Каталог пуст. Добавьте первую позицию.'}</div>`}</div>${pager}</div>`;
-  return [`<button class="btn p" data-act="cat-add">${ico('plus')}Добавить позицию</button>`, `<div class="split gs">${tree}${main}</div>`];
+    <div class="card flush">${tbar('cat', [{ a: 'cat-add', i: 'plus', t: 'Добавить', c: 'g' }, { a: 'cat-copy', i: 'copy-plus', t: 'Добавить копированием', c: 'g', need: '1' }, '|', { a: 'cat-del-sel', i: 'close', t: 'Удалить', c: 'r', need: '+' }, { a: 'cat-restore-sel', i: 'undo', t: 'Вернуть из архива', need: '+' }])}${rows.length ? `<table class="cat" data-tbl="cat"><tr><th></th><th>Название</th><th>Тип</th><th class="r">Цена</th></tr>${body}</table>` : `<div class="empty">${all.length ? 'Ничего не найдено.' : 'Каталог пуст. Добавьте первую позицию.'}</div>`}</div>${pager}</div>`;
+  return ['', `<div class="split gs">${tree}${main}</div>`];
 }
 
 /* форма позиции: закладки основное, штрихкоды, техкарта, БЖУ, фото, где используется */
@@ -372,6 +388,21 @@ function catForm(c, isNew) {
         <div class="photo-b"><label class="btn" for="f-file">${ico('photo')}Выбрать фото</label><button type="button" class="btn" data-act="photo-clear">Убрать</button><span class="hint">JPG или PNG. Показывается на кнопке блюда на кассе.</span></div></div></div>
     </div>
     ${isNew ? '' : `<div class="fpane" data-p="used">${usedBlock(c)}</div>`}`;
+}
+/* удалить позиции каталога: те, что были в продажах, уходят в архив, остальные удаляются; пока позиция где-то используется, не трогаем */
+function catDel(ids) {
+  const cs = ids.map(catById).filter(c => c && !c.archived); if (!cs.length) return;
+  for (const c of cs) {
+    const used = catUsed(c.id), inCombo = D.combos.filter(x => x.groups.some(g => g.cats.includes(c.id))).length, inHk = D.hk.filter(m => hkUses(m.groups, c.id)).length;
+    if (inHk) { toast(`«${c.name}» лежит на горячих клавишах (режимов: ${inHk}). Сначала уберите её оттуда.`); return; }
+    if (inCombo) { toast(`«${c.name}» входит в комплексы (${inCombo}). Сначала уберите её из комплексов.`); return; }
+    if (used) { toast(`«${c.name}» стоит в меню (${used}). Сначала уберите её из меню.`); return; }
+  }
+  const arch = cs.filter(c => c.hist), del = cs.filter(c => !c.hist), one = cs.length === 1 ? cs[0] : null;
+  const done = () => { arch.forEach(c => { c.archived = true; }); D.cat = D.cat.filter(x => !del.includes(x)); S.sel = null; logAct(one ? (one.hist ? `Позиция «${one.name}» убрана в архив` : `Из каталога удалено «${one.name}»`) : `Каталог: удалено ${del.length}, в архив ${arch.length}`, S.org, S.org); };
+  if (one && one.hist) openModal({ title: 'Убрать «' + one.name + '» в архив?', label: 'В архив', danger: true, body: '<p class="muted">По позиции были продажи или она стояла в меню, поэтому удалить её нельзя. В архиве она нигде не подбирается, но остаётся в истории. Вернуть можно в любой момент: включите «Показать архивные».</p>', save: done });
+  else if (one) openModal({ title: 'Удалить «' + one.name + '»?', label: 'Удалить', danger: true, body: '<p class="muted">Позиция нигде не использовалась и пропадёт из каталога. Действие нельзя отменить.</p>', save: done });
+  else openModal({ title: `Удалить позиций: ${cs.length}?`, label: 'Удалить', danger: true, body: `<p class="muted">${del.length ? `Не использовались, пропадут из каталога: ${del.length}. Действие нельзя отменить.` : ''}${arch.length ? ` Были в продажах, уйдут в архив: ${arch.length}. Вернуть можно в любой момент.` : ''}</p>`, save: done });
 }
 const showPane = id => { const b = $(`.ftabs [data-id="${id}"]`); if (b) A.ftab(b); };
 function saveCat(fd, c) {
@@ -1279,14 +1310,13 @@ const A = {
   /* справочники */
   'cat-add'() { openModal({ title: 'Новая позиция', sheet: true, body: catForm({ name: '', print: '', type: 'dish', group: S.cgrp && S.cgrp !== 'none' ? S.cgrp : '', unit: D.units[0], pack: '', vat: D.vats[0], price: '', barcodes: [], photo: '', nutr: {}, tech: {} }, true), save: fd => saveCat(fd, null) }); },
   'cat-edit'(el) { const c = catById(el.dataset.id); openModal({ title: c.name, sheet: true, body: catForm(c, false), save: fd => saveCat(fd, c) }); },
-  'cat-del'(el) {
-    const c = catById(el.dataset.id), used = catUsed(c.id), inCombo = D.combos.filter(x => x.groups.some(g => g.cats.includes(c.id))).length;
-    const inHk = D.hk.filter(m => hkUses(m.groups, c.id)).length;
-    if (inHk) { toast(`«${c.name}» лежит на горячих клавишах (режимов: ${inHk}). Сначала уберите её оттуда.`); return; }
-    if (inCombo) { toast(`«${c.name}» входит в комплексы (${inCombo}). Сначала уберите её из комплексов.`); return; }
-    if (used) { toast(`«${c.name}» стоит в меню (${used}). Сначала уберите её из меню.`); return; }
-    if (c.hist) openModal({ title: 'Убрать «' + c.name + '» в архив?', label: 'В архив', danger: true, body: '<p class="muted">По позиции были продажи или она стояла в меню, поэтому удалить её нельзя. В архиве она нигде не подбирается, но остаётся в истории. Вернуть можно в любой момент: включите «Показать архивные».</p>', save: () => { c.archived = true; logAct(`Позиция «${c.name}» убрана в архив`, S.org, S.org); } });
-    else openModal({ title: 'Удалить «' + c.name + '»?', label: 'Удалить', danger: true, body: '<p class="muted">Позиция нигде не использовалась и пропадёт из каталога. Действие нельзя отменить.</p>', save: () => { D.cat = D.cat.filter(x => x !== c); logAct(`Из каталога удалено «${c.name}»`, S.org, S.org); } });
+  'cat-del'(el) { catDel([el.dataset.id]); },
+  'cat-del-sel'() { catDel(selOf('cat')); },
+  'cat-restore-sel'() { const cs = selOf('cat').map(catById).filter(c => c && c.archived); if (!cs.length) { toast('Среди отмеченных нет архивных позиций'); return; } cs.forEach(c => { c.archived = false; logAct(`Позиция «${c.name}» возвращена из архива`, S.org, S.org); }); save(); render(); },
+  /* копия выбранной позиции: открывается форма новой позиции с теми же полями; штрихкоды и фото не копируем (штрихкод должен быть уникальным) */
+  'cat-copy'() {
+    const c = catById(selOf('cat')[0]); if (!c) return;
+    openModal({ title: 'Новая позиция (копия)', sheet: true, body: catForm({ name: c.name + ' (копия)', print: c.print, type: c.type, group: c.group, unit: c.unit, pack: c.pack, vat: c.vat, price: c.price, barcodes: [], photo: '', nutr: { ...c.nutr }, tech: { ...c.tech } }, true), save: fd => saveCat(fd, null) });
   },
   'cat-restore'(el) { const c = catById(el.dataset.id); c.archived = false; logAct(`Позиция «${c.name}» возвращена из архива`, S.org, S.org); closeModal(); save(); render(); },
   'cat-goto'(el) { closeModal(); S.page = 'company'; S.ctab = 'menu'; S.mtab = 'day'; S.node = null; S.menu = el.dataset.id; render(); },
@@ -1641,12 +1671,24 @@ document.addEventListener('click', e => {
   if (S.calOpen && !e.target.closest('.calw')) { S.calOpen = false; S.calA = ''; render(); }
   if (S.orgOpen && !e.target.closest('.flyout') && !e.target.closest('[data-act="orgmenu"]')) { S.orgOpen = false; render(); }
   const el = e.target.closest('[data-act]');
-  if (!el || !A[el.dataset.act]) return;
-  if (!RO()) { A[el.dataset.act](el); return; }
-  /* только просмотр: действие может открыть окно или перейти, но данные менять не вправе; если изменило, откатываем */
-  const snap = JSON.stringify(D); A[el.dataset.act](el);
-  if (JSON.stringify(D) !== snap) { D = JSON.parse(snap); save(); render(); toast('Только просмотр: правка этого раздела вам не разрешена'); }
+  if (el) { runAct(el.dataset.act, el); return; }
+  /* нажатие на строку таблицы: выделить; Shift — диапазон, Ctrl — добавить; на телефоне сразу открыть */
+  const tr = e.target.closest('tr[data-row]');
+  if (!tr || e.target.closest('button,input,label,select,a')) return;
+  if (matchMedia('(hover:none)').matches && !e.shiftKey) runAct(tr.dataset.dbl, tr); else rowPick(tr, e);
 });
+/* двойной щелчок по строке открывает правку */
+document.addEventListener('dblclick', e => {
+  const tr = e.target.closest('tr[data-dbl]');
+  if (tr && !e.target.closest('button,input,label,select,a')) runAct(tr.dataset.dbl, tr);
+});
+function runAct(name, el) {
+  if (!A[name]) return;
+  if (!RO()) { A[name](el); return; }
+  /* только просмотр: действие может открыть окно или перейти, но данные менять не вправе; если изменило, откатываем */
+  const snap = JSON.stringify(D); A[name](el);
+  if (JSON.stringify(D) !== snap) { D = JSON.parse(snap); save(); render(); toast('Только просмотр: правка этого раздела вам не разрешена'); }
+}
 /* пока выбрана первая дата, период тянется за курсором */
 document.addEventListener('mouseover', e => {
   const d = e.target.closest && e.target.closest('.cal .cd'); if (!S.calA || !d) return;

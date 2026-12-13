@@ -138,9 +138,23 @@ td.acts{text-align:right;white-space:nowrap;width:1%}
 /* быстрая подсказка при наведении (вместо title, который появляется с задержкой) */
 [data-tip]{position:relative}
 @media (hover:hover){
-  [data-tip]:hover::after{content:attr(data-tip);position:absolute;z-index:80;bottom:calc(100% + 6px);right:0;white-space:nowrap;padding:5px 10px;border-radius:8px;background:var(--tx);color:var(--bg);font-size:12.5px;font-weight:600;line-height:1.3;pointer-events:none;box-shadow:0 6px 18px rgba(0,0,0,.3)}
+  [data-tip]:hover::after{content:attr(data-tip);position:absolute;z-index:80;bottom:calc(100% + 6px);right:0;white-space:nowrap;padding:5px 10px;border-radius:8px;background:#fff;color:#16181d;border:1px solid rgba(0,0,0,.14);font-size:12.5px;font-weight:600;line-height:1.3;pointer-events:none;box-shadow:0 6px 18px rgba(0,0,0,.3)}
   .qh[data-tip]:hover::after,.ck[data-tip]:hover::after{right:auto;left:0}
+  .tbar [data-tip]:hover::after{bottom:auto;top:calc(100% + 6px);right:auto;left:0}
 }
+/* полоса значков над таблицей: одинаковая во всех справочниках; под значками подсказки */
+.tbar{display:flex;align-items:center;gap:2px;padding:6px 8px;border-bottom:1px solid var(--line);min-height:46px}
+.tb{width:36px;height:36px;display:inline-grid;place-items:center;border-radius:9px;border:1px solid transparent;background:none;color:var(--tx-2)}
+.tb svg{width:22px;height:22px}
+.tb.g{color:#2f9e5b}.tb.r{color:#d9453d}.tb.y{color:#c98a00}
+.tb[disabled]{opacity:.32;cursor:default}
+.tbar .sep{width:1px;height:22px;background:var(--line);margin:0 6px}
+.tbar .tb-t{margin-left:auto;padding:0 6px}
+@media (hover:hover){.tb:not([disabled]):hover{background:var(--card-hi);border-color:var(--line)}}
+tr[data-row]{cursor:pointer;user-select:none}
+tr[data-row].sel td{background:var(--acc-soft)}
+@media (hover:hover){tr[data-row]:not(.sel):hover td{background:var(--card-hi)}}
+.ctree .tbar{position:sticky;top:-10px;margin:-10px -10px 8px;background:var(--card);z-index:2;border-radius:var(--r-lg) var(--r-lg) 0 0}
 /* значок «?» рядом с заголовком: открывает справку по странице */
 .ttlrow{display:flex;align-items:center;gap:2px}
 .qh{width:22px;height:22px;display:inline-grid;place-items:center;flex:none;padding:0;border:0;background:none;border-radius:50%;color:var(--info-tx)}

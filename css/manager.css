@@ -144,7 +144,7 @@ td.acts{text-align:right;white-space:nowrap;width:1%}
 }
 /* полоса значков над таблицей: одинаковая во всех справочниках; под значками подсказки */
 .tbar{display:flex;align-items:center;gap:6px;padding:8px 10px;border-bottom:1px solid var(--line);min-height:50px}
-.tb{width:34px;height:34px;display:inline-grid;place-items:center;border-radius:8px;border:1px solid var(--line-hi);background:var(--panel);color:var(--tx-2)}
+.tb{width:34px;height:34px;padding:0;display:inline-grid;place-items:center;border-radius:8px;border:1px solid var(--line-hi);background:var(--panel);color:var(--tx-2)}
 .tb svg{width:20px;height:20px}
 .tb.big svg{width:27px;height:27px}
 .tb.g{color:#2f9e5b}.tb.r{color:#d9453d}.tb.y{color:#c98a00}

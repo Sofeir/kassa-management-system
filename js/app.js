@@ -187,13 +187,19 @@ const catTypeName = t => (CAT_TYPES.find(x => x[0] === t) || ['', ''])[1];
 const DOC_VIEWS = [['resched', 'Переоценка', 'percent']];
 const docView = () => (DOC_VIEWS.find(x => x[0] === S.dview) || DOC_VIEWS[0])[0];
 const CAT_VIEWS = [['items', 'Каталог', 'list'], ['ptypes', 'Виды цен', 'card'], ['units', 'Единицы измерения', 'ruler'], ['vats', 'НДС', 'percent'], ['packs', 'Фасовка', 'box'], ['groups', 'Категории', 'folder']];
-const rsDraft = (pt, cats) => { const t = nowLocal().slice(0, 10); return { no: String(rsNo()), dd: t, pt, cats, sel: [], vals: {}, mode: 'pct', value: '', date: t, time: '' }; };
+const rsDraft = (pt, cats) => { const t = nowLocal().slice(0, 10); return { no: String(rsNo()), dd: t, pt, cats, sel: [], vals: {}, mode: 'pct', value: '', date: t, time: '', cm: '' }; };
+/* открыть документ для правки или скопировать: копия получает новый номер и сегодняшние даты, позиции и цены те же */
+const rsLoad = (r, copy) => { const t = nowLocal().slice(0, 10), [date, time] = r.at.split('T');
+  return { id: copy ? null : r.id, no: String(copy ? rsNo() : r.no), dd: copy ? t : rsDd(r), pt: r.pt, cats: r.cats.filter(id => catById(id)), sel: [], vals: Object.fromEntries(Object.entries(r.vals || {}).map(([k, v]) => [k, String(v)])), mode: r.mode, value: r.mode === 'man' ? '' : String(r.value), date: copy ? t : date, time: copy ? '' : time, cm: r.cm || '' }; };
+/* состояние: черновик (записан, не действует), ждёт даты (проведён, цены поменяются в назначенный момент), проведена */
+const rsSt = r => r.done ? ['проведена', 'n'] : r.draft ? ['черновик', 'b'] : ['ждёт даты', 'w'];
+const rsTag = r => { const [t, c] = rsSt(r); return `<span class="tag ${c}">${t}</span>`; };
 const nowLocal = () => new Date(Date.now() - new Date().getTimezoneOffset() * 6e4).toISOString().slice(0, 16);
 /* новая цена: на процент, одна цена всем или своя у каждой позиции (вручную). Округление — по виду цен; r.round — у старых документов */
 const rsNew = (c, r, base = catPrice(c, r.pt)) => { const v = r.mode === 'pct' ? base * (1 + r.value / 100) : r.mode === 'man' ? num((r.vals || {})[c.id]) : r.value; return Math.max(0, r.round ? Math.round(v) : r.mode === 'man' ? Math.round(v * 100) / 100 : ptRound(v, ptById(r.pt) || ptBase(r.org || S.org))); };
 const rsManOk = (r, id) => { const v = (r.vals || {})[id]; return v != null && String(v).trim() !== '' && num(v) >= 0; };
 /* старая цена = действующая на дату переоценки: текущая плюс ещё не проведённые переоценки этого вида цен с более ранней датой */
-const rsOld = (c, pt, at, self) => D.resched.filter(x => !x.done && x !== self && x.pt === pt && x.at < at && x.cats.includes(c.id)).sort((a, b) => a.at.localeCompare(b.at)).reduce((p, x) => rsNew(c, x, p), catPrice(c, pt));
+const rsOld = (c, pt, at, self) => D.resched.filter(x => !x.done && !x.draft && x !== self && x.pt === pt && x.at < at && x.cats.includes(c.id)).sort((a, b) => a.at.localeCompare(b.at)).reduce((p, x) => rsNew(c, x, p), catPrice(c, pt));
 const rsDd = r => r.dd || (r.made || r.at).slice(0, 10);
 const rsAt = at => { const [d, t] = at.split('T'); return dmy(d) + ' ' + t; };
 const rsWhat = r => r.mode === 'pct' ? `${r.value > 0 ? '+' : ''}${r.value}%` : r.mode === 'man' ? 'цены вручную' : `цена ${rub(r.value)}`;
@@ -211,14 +217,14 @@ function runResched(r) {
   save();
 }
 function dueResched() {
-  const cur = nowLocal(), due = D.resched.filter(r => !r.done && r.at <= cur).sort((a, b) => a.at.localeCompare(b.at));
+  const cur = nowLocal(), due = D.resched.filter(r => !r.done && !r.draft && r.at <= cur).sort((a, b) => a.at.localeCompare(b.at));
   if (due.length) { due.forEach(runResched); render(); }
 }
 const rsList = () => D.resched.filter(r => r.org === S.org).sort((a, b) => (a.done - b.done) || (a.done ? b.at.localeCompare(a.at) : a.at.localeCompare(b.at)));
 function pResched() {
   const list = rsList();
   return `<div class="note">${ico('info')}<span>Переоценка — документ: добавьте в него позиции, укажите, как менять цену и с какой даты она действует. В назначенный момент новые цены запишутся в вид цен, и все меню этого вида начнут продавать по ним. Двойной щелчок открывает документ.</span></div>`
-    + gridCard('resched', list, [{ a: 'rs-new', i: 'plus', t: 'Новая переоценка (Ins)', c: 'g big', k: 'ins' }, '|', { a: 'rs-del-sel', i: 'trash', t: 'Отменить документ (Del)', c: 'r', need: '1', k: 'del' }, '|', xlsBtn('rs-csv', list.length)], 'rs-open', 'Переоценок пока нет. Нажмите «+».');
+    + gridCard('resched', list, [{ a: 'rs-new', i: 'plus', t: 'Новая переоценка (Ins)', c: 'g big', k: 'ins' }, '|', { a: 'rs-copy', i: 'copy-plus', t: 'Добавить копированием (F9)', c: 'g', need: '1', k: 'copy' }, '|', { a: 'rs-del-sel', i: 'trash', t: 'Удалить документ (Del)', c: 'r', need: '1', k: 'del' }, '|', xlsBtn('rs-csv', list.length)], 'rs-open', 'Переоценок пока нет. Нажмите «+».');
 }
 function cResched() {
   const back = `<button class="btn" data-act="rs-back">${ico('chev', 'back')}К списку</button>`;
@@ -237,7 +243,7 @@ function rsEditor() {
   const ok = rsGood(d.mode, d.value), r = { mode: d.mode, value: num(d.value), vals: d.vals, pt: d.pt, org: S.org }, ptD = ptById(d.pt) || ptBase(S.org);
   const sel = d.sel.filter(id => d.cats.includes(id)).length, later = at > nowLocal();
   const bar = tbar('rsd', [{ a: 'rs-add', i: 'plus', t: 'Добавить позиции (Ins)', c: 'g big', k: 'ins' }, '|', { a: 'rs-rm', i: 'trash', t: 'Убрать отмеченные из документа (Del)', c: 'r', dis: !sel, k: 'del' }]);
-  return `<div class="card rsset"><div class="rshead"><b>Переоценка</b><span class="muted">новый документ</span></div>
+  return `<div class="card rsset"><div class="rshead"><b>Переоценка${d.id ? ' №' + esc(d.no) : ''}</b>${d.id ? rsTag(D.resched.find(x => x.id === d.id) || {}) : '<span class="muted">новый документ</span>'}</div>
       <div class="rsgrid rsg5"><div class="field"><label for="rs-no">Номер</label><input class="input" id="rs-no" data-rsd="no" inputmode="numeric" value="${esc(d.no)}"></div>
         <div class="field"><label for="rs-dd">Дата документа</label><input class="input" id="rs-dd" type="date" data-rsd="dd" value="${esc(d.dd)}"></div>
         <div class="field"><label for="rs-pt">Вид цен</label><select class="input" id="rs-pt" data-rsd="pt">${ptsOf(S.org).map(p => `<option value="${p.id}" ${p.id === d.pt ? 'selected' : ''}>${esc(p.name)}</option>`).join('')}</select></div>
@@ -245,34 +251,42 @@ function rsEditor() {
         <div class="field"><label for="rs-time">Время</label><input class="input" id="rs-time" data-rsd="time" inputmode="numeric" placeholder="00:00" value="${esc(d.time)}"></div></div>
       <div class="rsgrid rsg2"><div class="field"><label for="rs-mode">Как менять</label><select class="input" id="rs-mode" data-rsd="mode"><option value="pct" ${d.mode === 'pct' ? 'selected' : ''}>На процент</option><option value="set" ${d.mode === 'set' ? 'selected' : ''}>Одна цена всем</option><option value="man" ${d.mode === 'man' ? 'selected' : ''}>Вручную у каждой</option></select></div>
         ${d.mode === 'man' ? '' : `<div class="field"><label for="rs-val">${d.mode === 'pct' ? 'Процент' : 'Цена, ₽'}</label><input class="input" id="rs-val" data-rsd="value" inputmode="decimal" placeholder="${d.mode === 'pct' ? '10 или −5' : '250'}" value="${esc(d.value)}"></div>`}</div>
-      <div class="muted sm">${d.mode === 'man' ? 'Новую цену впишите в строке каждой позиции.' : `Процент: минус — скидка. Округление ${esc(ptRoundTxt(ptD))} — задаётся в виде цен «${esc(ptD.name)}».`} Старая цена — та, что будет действовать к этой дате.</div></div>
+      <div class="muted sm">${d.mode === 'man' ? 'Новую цену впишите в строке каждой позиции.' : `Процент: минус — скидка. Округление ${esc(ptRoundTxt(ptD))} — задаётся в виде цен «${esc(ptD.name)}».`} Старая цена — та, что будет действовать к этой дате.</div>
+      <div class="field"><label for="rs-cm">Комментарий</label><textarea class="input" id="rs-cm" data-rsc="1" rows="2" placeholder="Например: новые цены на выпечку с января">${esc(d.cm || '')}</textarea></div></div>
     ${bar}<div class="card flush rslist">${cs.length ? rsHead(true, sel === cs.length) + cs.map(c => rsRow(c, d.sel.includes(c.id), ok, r, rsOld(c, ptD.id, at), true)).join('') : '<div class="empty">В документе пока нет позиций. Нажмите «+», чтобы подобрать их из каталога.</div>'}</div>
-    <div class="rsfoot"><span class="muted">${!cs.length ? 'Добавьте позиции.' : !ok ? 'Укажите, на сколько менять цену.' : `Позиций: ${cs.length}. Цены «${esc(ptD.name)}» поменяются ${later ? 'с ' + esc(rsAt(at)) : 'сразу'}.`}</span><span class="grow"></span><button class="btn" data-act="rs-back">Отмена</button><button class="btn p" data-act="rs-save">${later ? 'Назначить' : 'Провести'}</button></div>`;
+    <div class="rsfoot"><span class="muted">${!cs.length ? 'Добавьте позиции.' : !ok ? 'Укажите, на сколько менять цену.' : `Позиций: ${cs.length}. Цены «${esc(ptD.name)}» поменяются ${later ? 'с ' + esc(rsAt(at)) : 'сразу'}.`}</span><span class="grow"></span><button class="btn" data-act="rs-back">Отмена</button><button class="btn" data-act="rs-save" data-tip="Записать документ, не меняя цен. Цены не поменяются, пока документ не проведён.">Сохранить</button><button class="btn p" data-act="rs-post" data-tip="${later ? 'Цены поменяются в назначенный момент' : 'Цены поменяются сразу'}">${later ? 'Провести с ' + esc(rsAt(at)) : 'Провести'}</button></div>`;
 }
 function rsView(r) {
   const rows = r.done ? (r.rows || []) : r.cats.map(catById).filter(Boolean).map(c => { const old = rsOld(c, r.pt, r.at, r); return { cat: c.id, name: c.name, old, to: rsNew(c, r, old) }; });
   const list = rows.length ? rsHead() + rows.map(x => `<div class="rsrow"><span class="rsn"><b>${esc(x.name)}</b></span><span class="num rso">${rub(x.old)}</span><span class="num rsw"><b>${rub(x.to)}</b></span></div>`).join('') : '';
-  return `<div class="card rsset"><div class="rshead"><b>Переоценка №${r.no || ''}</b>${r.done ? '<span class="tag n">проведена</span>' : '<span class="tag w">ждёт даты</span>'}</div>
-      <dl class="spec"><dt>Дата документа</dt><dd>${esc(dmy(rsDd(r)))}</dd><dt>Вид цен</dt><dd>${esc((ptById(r.pt) || ptBase(r.org) || {}).name || '')}</dd><dt>Что поменять</dt><dd>${esc(rsWhat(r))}${r.round ? ', с округлением до рубля' : r.mode === 'man' ? '' : ', округление ' + esc(ptRoundTxt(ptById(r.pt) || ptBase(r.org)))}</dd><dt>Цены действуют с</dt><dd>${esc(rsAt(r.at))}</dd>${r.done ? `<dt>Проведена</dt><dd>${esc(rsAt(r.doneAt))}</dd>` : ''}<dt>Позиций</dt><dd>${rows.length}</dd>${r.by ? `<dt>Создал</dt><dd>${esc(r.by)}</dd>` : ''}</dl>
-      ${r.done ? '' : `<div><button class="btn bad" data-act="rs-del" data-id="${r.id}">${ico('trash')}Отменить документ</button></div>`}</div>
+  return `<div class="card rsset"><div class="rshead"><b>Переоценка №${r.no || ''}</b>${rsTag(r)}</div>
+      <dl class="spec"><dt>Дата документа</dt><dd>${esc(dmy(rsDd(r)))}</dd><dt>Вид цен</dt><dd>${esc((ptById(r.pt) || ptBase(r.org) || {}).name || '')}</dd><dt>Что поменять</dt><dd>${esc(rsWhat(r))}${r.round ? ', с округлением до рубля' : r.mode === 'man' ? '' : ', округление ' + esc(ptRoundTxt(ptById(r.pt) || ptBase(r.org)))}</dd><dt>Цены действуют с</dt><dd>${esc(rsAt(r.at))}</dd>${r.done ? `<dt>Проведена</dt><dd>${esc(rsAt(r.doneAt))}</dd>` : ''}<dt>Позиций</dt><dd>${rows.length}</dd>${r.by ? `<dt>Создал</dt><dd>${esc(r.by)}</dd>` : ''}<dt>Комментарий</dt><dd>${r.cm ? esc(r.cm) : '<span class="muted">—</span>'}</dd></dl>
+      <div><button class="btn" data-act="rs-copy" data-id="${r.id}">${ico('copy-plus')}Добавить копированием</button></div></div>
     <div class="muted sm" style="margin:0 2px 8px">${r.done ? 'Цена до и после, как было при проведении.' : 'Старая цена — та, что будет действовать к дате переоценки.'}</div>
     <div class="card flush rslist">${list || '<div class="empty">Позиций нет.</div>'}</div>`;
 }
-function saveResched() {
+/* post: провести (сразу или с назначенной даты); иначе только записать черновик — цены не меняются */
+function saveResched(post) {
   const d = S.rsd, cats = d.cats.filter(id => catById(id)), time = d.time.trim(), no = Math.round(num(d.no));
-  if (!cats.length) { toast('Добавьте в документ хотя бы одну позицию'); return false; }
   if (!(no > 0)) { toast('Укажите номер документа'); return false; }
-  if (D.resched.some(x => x.org === S.org && x.no === no)) { toast('Переоценка №' + no + ' уже есть. Укажите другой номер.'); return false; }
+  if (D.resched.some(x => x.org === S.org && x.no === no && x.id !== d.id)) { toast('Переоценка №' + no + ' уже есть. Укажите другой номер.'); return false; }
   if (!d.dd) { toast('Укажите дату документа'); return false; }
   if (!d.date) { toast('Укажите, с какой даты действуют цены'); return false; }
   if (time && !/^([01]?\d|2[0-3]):[0-5]\d$/.test(time)) { toast('Время укажите в виде 03:00'); return false; }
-  if (d.mode === 'man' && !cats.every(id => rsManOk(d, id))) { toast('Впишите новую цену у каждой позиции'); return false; }
-  if (!rsGood(d.mode, d.value)) { toast(d.mode === 'pct' ? 'Проверьте процент: он больше −100' : 'Проверьте цену'); return false; }
-  const at = rsAtOf(d), later = at > nowLocal();
-  const r = { id: uid('rs'), no, dd: d.dd, org: S.org, pt: (ptById(d.pt) || ptBase(S.org)).id, cats, mode: d.mode, value: num(d.value), vals: d.mode === 'man' ? Object.fromEntries(cats.map(id => [id, num(d.vals[id])])) : undefined, at: later ? at : nowLocal(), done: false, by: ME, made: nowLocal() };
-  D.resched.push(r);
-  if (later) logAct(`Назначена переоценка №${r.no} на ${rsAt(r.at)}, позиций ${cats.length}`, S.org, S.org); else runResched(r);
-  S.rsd = null; S.rsv = r.id; save(); render();
+  if (post) {
+    if (!cats.length) { toast('Добавьте в документ хотя бы одну позицию'); return false; }
+    if (d.mode === 'man' && !cats.every(id => rsManOk(d, id))) { toast('Впишите новую цену у каждой позиции'); return false; }
+    if (!rsGood(d.mode, d.value)) { toast(d.mode === 'pct' ? 'Проверьте процент: он больше −100' : 'Проверьте цену'); return false; }
+  }
+  const at = rsAtOf(d), later = at > nowLocal(), old = d.id && D.resched.find(x => x.id === d.id);
+  if (old && old.done) { toast('Документ уже проведён'); return false; }
+  const vals = d.mode === 'man' ? Object.fromEntries(cats.filter(id => rsManOk(d, id)).map(id => [id, num(d.vals[id])])) : undefined;
+  const r = Object.assign(old || { id: uid('rs'), org: S.org, done: false, by: ME, made: nowLocal() }, { no, dd: d.dd, pt: (ptById(d.pt) || ptBase(S.org)).id, cats, mode: d.mode, value: rsGood(d.mode, d.value) ? num(d.value) : 0, vals, cm: (d.cm || '').trim(), at: post && !later ? nowLocal() : at, draft: !post });
+  if (!old) D.resched.push(r);
+  if (!post) { logAct(`Переоценка №${no} записана (черновик)`, S.org, S.org); toast('Сохранено. Цены не поменяются, пока документ не проведён.'); d.id = r.id; save(); render(); return; }
+  if (later) { logAct(`Проведена переоценка №${no}: цены поменяются ${rsAt(r.at)}, позиций ${cats.length}`, S.org, S.org); toast('Проведено. Цены поменяются ' + rsAt(r.at)); S.rsv = null; }
+  else { runResched(r); S.rsv = r.id; }
+  S.rsd = null; save(); render();
 }
 /* ---------- Справочники: каталог, переоценка, единицы, НДС, фасовка, категории ---------- */
 const CAT_PAGE = 50;
@@ -470,13 +484,14 @@ const GRIDS = {
     what: { t: 'Что поменять', def: 1, csv: r => rsWhat(r), fit: r => txW(rsWhat(r), fnt(700, 14)), td: r => `<b>${esc(rsWhat(r))}</b>` },
     cats: { t: 'Позиции', def: 1, cls: 'wrap', csv: r => r.cats.map(id => (catById(id) || { name: '—' }).name).join(', '), fit: () => 150,
       td: r => { const n = r.cats.map(id => (catById(id) || { name: '—' }).name); return esc(n.slice(0, 3).join(', ')) + (n.length > 3 ? ` <span class="muted">и ещё ${n.length - 3}</span>` : ''); } },
-    st: { t: 'Состояние', def: 1, csv: r => (r.done ? 'проведена' : 'ждёт даты'), fit: r => txW(r.done ? 'проведена' : 'ждёт даты', fnt(600, 12)) + 26, td: r => (r.done ? '<span class="tag n">проведена</span>' : '<span class="tag w">ждёт даты</span>') },
+    cm: { t: 'Комментарий', def: 1, cls: 'wrap', csv: r => r.cm || '', fit: () => 150 },
+    st: { t: 'Состояние', def: 1, csv: r => rsSt(r)[0], fit: r => txW(rsSt(r)[0], fnt(600, 12)) + 26, td: rsTag },
   }, all: () => rsList().map(r => r.id) },
 };
 /* общая таблица справочника: полоса значков, шапка, строки с выделением и двойным щелчком */
 function gridCard(tbl, rows, bar, dbl, empty) {
   const body = sortRows(tbl, rows.slice()).map(r => `<tr class="${rowCls(tbl, r.id)}" data-row="${esc(r.id)}" data-dbl="${dbl}" data-id="${esc(r.id)}">${gridRow(tbl, r)}</tr>`).join('');
-  return `<div class="card flush">${tbar(tbl, bar)}${rows.length ? `${gridHead(tbl, rows, 'dict')}${body}</table>` : `<div class="empty">${empty}</div>`}</div>
+  return `<div class="card flush">${tbar(tbl, bar)}${gridHead(tbl, rows, 'dict')}${body}</table>${rows.length ? '' : `<div class="empty">${empty}</div>`}</div>
     <div class="pager"><span class="muted">${rows.length ? `Всего: ${rows.length}` : ''}<span class="seln" data-tbl="${tbl}">${selTxt(selOf(tbl).length)}</span></span></div>`;
 }
 const xlsBtn = (a, n) => ({ a, i: 'excel', t: 'Выгрузить список в Excel', c: 'g', dis: !n });
@@ -748,16 +763,21 @@ function cgDel(ids) {
       logAct(`Удалены категории: ${gs.map(g => '«' + g.name + '»').join(', ')}`, S.org, S.org); delDone('groups', `Удалено категорий: ${gs.length}`);
     });
 }
+/* код группы для кассы: число на всё предприятие, с 300000 — чтобы не путать с кодами позиций */
+const nextGCode = () => D.groups.reduce((m, g) => Math.max(m, +g.code || 0), 299999) + 1;
 function cgForm(g, parent) {
-  return `<div class="field"><label for="f-name">Название</label><input class="input" id="f-name" name="name" placeholder="Например: Овощи" value="${esc(g.name)}"></div>
+  return `<div class="field"><label for="f-gcode">Код группы</label><input class="input" id="f-gcode" name="code" inputmode="numeric" value="${esc(g.code || nextGCode())}"></div>
+    <div class="field"><label for="f-name">Название</label><input class="input" id="f-name" name="name" placeholder="Например: Овощи" value="${esc(g.name)}"></div>
     <div class="field"><label for="f-parent">Внутри</label>${groupSel('parent', parent, g.id ? gSub(g.id) : [], 'Верхний уровень')}</div>`;
 }
 function saveCg(fd, g) {
-  const name = String(fd.get('name')).trim(), parent = fd.get('parent') || '';
+  const name = String(fd.get('name')).trim(), parent = fd.get('parent') || '', craw = String(fd.get('code') ?? '').trim(), code = craw === '' ? (g && +g.code) || nextGCode() : +craw;
   if (!name) { toast('Введите название'); return false; }
+  if (!(Number.isInteger(code) && code > 0)) { toast('Код группы — целое число больше нуля'); return false; }
+  if (D.groups.some(x => x !== g && +x.code === code)) { toast('Код ' + code + ' уже занят другой группой'); return false; }
   if (orgGroups().some(x => x !== g && x.parent === parent && x.name.toLowerCase() === name.toLowerCase())) { toast('Такая категория уже есть на этом уровне'); return false; }
-  if (g) { Object.assign(g, { name, parent }); logAct(`Изменена категория «${name}»`, S.org, S.org); }
-  else { D.groups.push({ id: uid('g'), org: S.org, name, parent }); logAct(`Добавлена категория «${name}»`, S.org, S.org); }
+  if (g) { Object.assign(g, { name, parent, code }); logAct(`Изменена категория «${name}»`, S.org, S.org); }
+  else { D.groups.push({ id: uid('g'), org: S.org, name, parent, code }); logAct(`Добавлена категория «${name}»`, S.org, S.org); }
 }
 
 /* Пользователи и шаблоны касс общие на всю организацию, поэтому живут отдельно от дерева мест */
@@ -1837,7 +1857,8 @@ const A = {
   'cg-del-sel'() { cgDel(selOf('groups')); },
   'cgt-mv'(el) { gSwap(gById(selOf('groups')[0]), +el.dataset.id); },
   'cg-csv'() { xlsxOut('Категории', 'groups', grpRows()); },
-  'rs-del-sel'() { const r = D.resched.find(x => x.id === selOf('resched')[0]); if (!r) return; if (r.done) { toast('Проведённую переоценку отменить нельзя: цены уже поменялись'); return; } A['rs-del']({ dataset: { id: r.id } }); },
+  'rs-del-sel'() { const r = D.resched.find(x => x.id === selOf('resched')[0]); if (!r) return; if (r.done) { toast('Проведённую переоценку удалить нельзя: цены уже поменялись'); return; } A['rs-del']({ dataset: { id: r.id } }); },
+  'rs-copy'(el) { const r = D.resched.find(x => x.id === ((el && el.dataset.id) || selOf('resched')[0])); if (!r) return; S.rsd = rsLoad(r, true); S.rsv = null; render(); toast('Копия переоценки №' + r.no + '. Поставьте даты и новые цены.'); },
   'rs-csv'() { xlsxOut('Переоценки', 'resched', rsList()); },
   /* переоценка */
   'rs-new'() { S.rsd = rsDraft(ptBase(S.org).id, []); S.rsv = null; render(); },
@@ -1855,11 +1876,11 @@ const A = {
   'rs-rm'() { const d = S.rsd; d.cats = d.cats.filter(id => !d.sel.includes(id)); d.sel = []; RS_KEEP = true; render(); },
   'rs-allt'(el) { const d = S.rsd; d.sel = el.checked ? [...d.cats] : []; RS_KEEP = true; render(); },
   'rs-back'() { S.rsd = null; S.rsv = null; render(); },
-  'rs-open'(el) { S.rsv = el.dataset.id; render(); },
+  'rs-open'(el) { const r = D.resched.find(x => x.id === el.dataset.id); if (!r) return; if (r.done) S.rsv = r.id; else S.rsd = rsLoad(r); render(); },
   'rs-del'(el) {
     const r = D.resched.find(x => x.id === el.dataset.id); if (!r) return;
-    openModal({ title: 'Отменить переоценку №' + (r.no || '') + '?', label: 'Отменить документ', danger: true, body: '<p class="muted">Цены в справочнике не изменятся. Документ исчезнет из списка.</p>',
-      save: () => { D.resched = D.resched.filter(x => x !== r); if (S.rsv === r.id) S.rsv = null; logAct('Отменена переоценка №' + (r.no || '') + ' на ' + rsAt(r.at), S.org, S.org); } });
+    openModal({ title: 'Удалить переоценку №' + (r.no || '') + '?', label: 'Удалить документ', danger: true, body: '<p class="muted">Цены в справочнике не изменятся. Документ исчезнет из списка.</p>',
+      save: () => { D.resched = D.resched.filter(x => x !== r); if (S.rsv === r.id) S.rsv = null; if (S.rsd && S.rsd.id === r.id) S.rsd = null; logAct('Удалена переоценка №' + (r.no || '') + ' на ' + rsAt(r.at), S.org, S.org); } });
   },
   'rs-pick'(el) {
     const d = S.rsd, id = el.dataset.id, f = d.cats, a = f.indexOf(d.anchor), b = f.indexOf(id);
@@ -1867,7 +1888,8 @@ const A = {
     d.sel = el.checked ? [...new Set([...d.sel, ...ids])] : d.sel.filter(x => !ids.includes(x)); d.anchor = id; RS_KEEP = true; render();
   },
   'rs-all'() { const d = S.rsd; d.sel = [...d.cats]; RS_KEEP = true; render(); },
-  'rs-save'() { saveResched(); },
+  'rs-save'() { saveResched(false); },
+  'rs-post'() { saveResched(true); },
   'chk-all'(el) { const bx = [...el.closest('.field').querySelectorAll('input[type=checkbox]')], on = bx.some(b => !b.checked); bx.forEach(b => { b.checked = on; }); el.textContent = on ? 'Снять все' : 'Выбрать все'; },
 
   /* комплексы */
@@ -2221,7 +2243,7 @@ document.addEventListener('change', e => {
   render();
 });
 /* ручная цена в переоценке: запоминаем без перерисовки, чтобы курсор оставался в поле */
-document.addEventListener('input', e => { const id = e.target.dataset && e.target.dataset.rsv; if (id && S.rsd) S.rsd.vals[id] = e.target.value; });
+document.addEventListener('input', e => { const id = e.target.dataset && e.target.dataset.rsv; if (id && S.rsd) S.rsd.vals[id] = e.target.value; if (e.target.dataset && e.target.dataset.rsc && S.rsd) S.rsd.cm = e.target.value; });
 document.addEventListener('change', e => {
   const k = e.target.dataset.rsd; if (!k || !S.rsd) return;
   S.rsd[k] = e.target.type === 'checkbox' ? e.target.checked : e.target.value; RS_KEEP = true; render();

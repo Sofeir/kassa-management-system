@@ -304,6 +304,9 @@ function initDict(d) {
   // код позиции для кассы: число, одно на всё предприятие; старым позициям раздаём по порядку
   let n = d.cat.reduce((m, c) => Math.max(m, +c.code || 0), 0);
   d.cat.forEach(c => { if (!(+c.code > 0)) c.code = ++n; });
+  // код группы: с 300000, чтобы не путать с кодами позиций
+  let gn = (d.groups || []).reduce((m, g) => Math.max(m, +g.code || 0), 299999);
+  (d.groups || []).forEach(g => { if (!(+g.code > 0)) g.code = ++gn; });
   return d;
 }
 

@@ -141,6 +141,7 @@ td.acts{text-align:right;white-space:nowrap;width:1%}
   [data-tip]:hover::after{content:attr(data-tip);position:absolute;z-index:80;bottom:calc(100% + 6px);right:0;white-space:nowrap;padding:5px 10px;border-radius:8px;background:#fff;color:#16181d;border:1px solid rgba(0,0,0,.14);font-size:12.5px;font-weight:600;line-height:1.3;pointer-events:none;box-shadow:0 6px 18px rgba(0,0,0,.3)}
   .qh[data-tip]:hover::after,.ck[data-tip]:hover::after{right:auto;left:0}
   .tbar [data-tip]:hover::after{bottom:auto;top:calc(100% + 6px);right:auto;left:0}
+  .qh.wide[data-tip]:hover::after{white-space:normal;width:300px;bottom:auto;top:calc(100% + 6px);left:auto;right:0;font-weight:500}
 }
 /* полоса значков над таблицей: одинаковая во всех справочниках; под значками подсказки */
 .tbar{display:flex;align-items:center;gap:6px;padding:8px 10px;border-bottom:1px solid var(--line);min-height:50px}
@@ -171,7 +172,7 @@ th .ar{font-style:normal;margin-left:6px;font-size:10px;vertical-align:middle}
 th .rz{position:absolute;top:0;right:-5px;width:10px;height:100%;cursor:col-resize;z-index:1}
 th .rz::after{content:"";position:absolute;left:4px;top:25%;height:50%;width:2px;border-radius:1px;background:var(--line-hi)}
 @media (hover:hover){th .rz:hover::after{background:var(--acc)}}
-table.grid th:last-child .rz{right:0}
+table.grid th:last-child .rz,table.grid th:nth-last-child(2) .rz{right:0}
 table.grid th.fill,table.grid td.fill{padding:0;border-left:0}
 .dragghost{position:fixed;top:-200px;left:0;display:flex;align-items:center;gap:8px;max-width:320px;padding:8px 14px 8px 10px;border-radius:10px;background:var(--acc);color:var(--acc-ink);font:600 13px/1.3 var(--font);box-shadow:0 6px 18px rgba(0,0,0,.35);white-space:nowrap}
 .dragghost span{overflow:hidden;text-overflow:ellipsis}
@@ -187,6 +188,10 @@ body.rzing,body.rzing *{cursor:col-resize!important;user-select:none}
 .tn.drop{background:var(--acc-soft);box-shadow:inset 0 0 0 2px var(--acc)}
 .tn.drop-b,#colist li.drop-b{box-shadow:inset 0 3px 0 var(--acc)}
 .tn.drop-a,#colist li.drop-a{box-shadow:inset 0 -3px 0 var(--acc)}
+th.drop-b{box-shadow:inset 3px 0 0 var(--acc)}
+th.drop-a{box-shadow:inset -3px 0 0 var(--acc)}
+th.drag{opacity:.45}
+.colhd{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:-4px}
 .tn.drag,#colist li.drag{opacity:.45}
 .colist{list-style:none;margin:12px 0 14px;padding:0;display:grid;gap:4px}
 .colist li{display:flex;align-items:center;gap:6px;border:1px solid var(--line);border-radius:10px;padding:2px 8px 2px 4px;background:var(--card)}
@@ -842,3 +847,13 @@ tr.sect .sadd{float:right;margin:-8px -12px -8px 0}
 @media (max-width:560px){.pbtn .pn{display:none}.pbtn{padding:0 8px 0 5px}.profmenu{width:min(300px,calc(100vw - 20px))}}
 .hkt.group.edit .nm{padding-right:26px}
 .hk-bar .hkb{padding:0 8px;gap:6px}
+/* окно «удалить или в архив»: варианты действий крупными кнопками */
+.dopts{display:grid;gap:8px;margin-top:12px}
+.dopt{display:flex;align-items:center;gap:12px;width:100%;text-align:left;padding:12px 14px;border:1px solid var(--line);border-radius:12px;background:var(--card);color:var(--tx);font:inherit;cursor:pointer}
+.dopt>svg{width:22px;height:22px;flex:none;color:var(--tx-2)}
+.dopt>span{display:grid;gap:2px}
+.dopt .muted{font-size:13px}
+.dopt.bad>svg,.dopt.bad b{color:var(--bad-tx)}
+@media (hover:hover){.dopt:hover{border-color:var(--acc)} .dopt.bad:hover{border-color:var(--bad-line);background:var(--bad-soft)}}
+.dopt:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+.dlist{margin:4px 0 0;padding-left:18px;display:grid;gap:3px;max-height:260px;overflow:auto}

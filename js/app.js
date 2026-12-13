@@ -53,6 +53,7 @@ const MTABS = [['day', 'Меню'], ['combo', 'Комплексы'], ['assign', 
 const RTABS = [['sales', 'Продажи', 'rep'], ['security', 'Журнал безопасности', 'shield'], ['journal', 'Журнал изменений', 'log']];
 
 /* ---------- каркас ---------- */
+let RENDERING = false;
 function render() {
   fixState();
   if (S.out) { $('#app').innerHTML = outScreen(); return; }
@@ -63,7 +64,9 @@ function render() {
   /* тот же экран (галочка, правка, выделение) — прокрутку не сбрасываем; другой экран — открываем сверху */
   const vk = [S.page, S.ctab, S.mtab, S.rtab, S.uTab, S.cview, S.menu, S.node, S.org, S.cpage, S.cgrp, S.msec].join('|'), cst = VIEW === vk ? ($('.content') || {}).scrollTop : 0; VIEW = vk;
   const hg = $('.hk-grid'), ht = $('.hk-tree'), hgs = hg ? hg.scrollTop : 0, hgp = hg ? hg.dataset.p : '', hts = ht ? ht.scrollTop : 0;
+  RENDERING = true; /* убранное поле с фокусом шлёт blur/change посреди замены — их пропускаем */
   $('#app').innerHTML = `<div class="app${RO() ? ' ro' : ''}"${hkOn() ? ' inert' : ''}>${sidebar()}<div class="main"><div class="top"><strong class="ttl">${page[1]}</strong><span class="grow"></span><span class="chip">${ico('info', 'x')} Тестовая версия · данные демонстрационные</span>${RO() ? `<span class="chip ro">${ico('eye', 'x')} Только просмотр</span>` : ''}${profile()}</div><div class="content">${withHelp(pageHtml())}</div></div></div>${flyout()}${hkWin()}`;
+  RENDERING = false;
   const f2 = $('.ctree'); if (f2) f2.scrollTop = fs;
   const g2 = $('.hk-grid'), t2 = $('.hk-tree'); if (g2 && g2.dataset.p === hgp) g2.scrollTop = hgs; if (t2) t2.scrollTop = hts;
   hkFitIcons();
@@ -356,13 +359,16 @@ function gridW(tbl, rows) {
     return [k, wrap ? { min: w } : { w, min: w }];
   }));
 }
+/* выравнивание колонки (правая кнопка по заголовку): своё у пользователя, иначе код по центру, остальное как задано в колонке */
+const alOf = (tbl, k) => (((S.cols || {})[tbl] || {}).al || {})[k] || (k === 'code' ? 'c' : '');
+const alCls = (tbl, k) => { const a = alOf(tbl, k); return a ? ' al-' + a : ''; };
 function gridHead(tbl, rows, cls) {
   const g = GRIDS[tbl], s = sortOf(tbl), W = gridW(tbl, rows), auto = Object.values(W).some(x => !x.w);  /* nosort: дерево, сортировка колонками сломала бы вложенность */
   return `<table class="${cls} grid" data-tbl="${tbl}" style="min-width:${Object.values(W).reduce((a, x) => a + x.min, 0)}px"><tr>${colsOf(tbl).map((k, i) => { const c = g.cols[k], srt = !g.nosort && !!(c.sort || c.csv);
-    return `<th class="${c.cls || ''}${srt ? ' srt' : ''}${s.k === k ? ' on' : ''}" draggable="true" data-k="${k}" ${srt ? `data-act="sort" data-tbl="${tbl}" data-id="${k}"` : ''} data-min="${W[k].min}" ${W[k].w ? `style="width:${W[k].w}px"` : ''}>${i ? '' : `<button type="button" class="tb colcfg" data-act="cols" data-tbl="${tbl}" data-tip="Настроить список" aria-label="Настроить список">${ico('cols')}</button>`}<span class="tht">${c.h ?? c.t}</span>${s.k === k ? `<i class="ar" aria-label="${s.d > 0 ? 'по возрастанию' : 'по убыванию'}">${s.d > 0 ? '▲' : '▼'}</i>` : ''}<span class="rz" data-rz="${k}" data-tip="Тяните — ширина, двойной щелчок — по содержимому" aria-hidden="true"></span></th>`; }).join('')}<th class="fill" aria-hidden="true" ${auto ? 'style="width:0"' : ''}></th></tr>`;
+    return `<th class="${c.cls || ''}${alCls(tbl, k)}${srt ? ' srt' : ''}${s.k === k ? ' on' : ''}" draggable="true" data-k="${k}" ${srt ? `data-act="sort" data-tbl="${tbl}" data-id="${k}"` : ''} data-min="${W[k].min}" ${W[k].w ? `style="width:${W[k].w}px"` : ''}>${i ? '' : `<button type="button" class="tb colcfg" data-act="cols" data-tbl="${tbl}" data-tip="Настроить список" aria-label="Настроить список">${ico('cols')}</button>`}<span class="tht">${c.h ?? c.t}</span>${s.k === k ? `<i class="ar" aria-label="${s.d > 0 ? 'по возрастанию' : 'по убыванию'}">${s.d > 0 ? '▲' : '▼'}</i>` : ''}<span class="rz" data-rz="${k}" aria-hidden="true"></span></th>`; }).join('')}<th class="fill" aria-hidden="true" ${auto ? 'style="width:0"' : ''}></th></tr>`;
 }
 /* последняя пустая колонка забирает свободное место: остальные стоят ровно той ширины, что задана */
-const gridRow = (tbl, r) => colsOf(tbl).map(k => { const c = GRIDS[tbl].cols[k]; return `<td class="${c.cls || ''}">${c.td ? c.td(r) : esc(String(c.csv(r) ?? ''))}</td>`; }).join('') + '<td class="fill"></td>';
+const gridRow = (tbl, r) => colsOf(tbl).map(k => { const c = GRIDS[tbl].cols[k]; return `<td class="${c.cls || ''}${alCls(tbl, k)}">${c.td ? c.td(r) : esc(String(c.csv(r) ?? ''))}</td>`; }).join('') + '<td class="fill"></td>';
 function colsForm(tbl) {
   const g = GRIDS[tbl], on = colsOf(tbl);
   return `<div class="colhd"><span class="muted">Колонки списка</span><button type="button" class="qh wide" data-tip="Галочка показывает колонку. Порядок: перетащите строку здесь или заголовок колонки прямо в таблице. Ширину тяните за правый край заголовка, двойной щелчок по краю — по содержимому." aria-label="Как настроить список">${ico('help')}</button></div>
@@ -509,7 +515,14 @@ function usedBlock(c) {
     .concat(hk.map(m => row('key', `<b>Горячие клавиши</b>, режим «${esc(m.name)}»<span class="muted"> · ${mn(m.menu)}</span>`)), cb.map(x => row('combo', `<b>Комплекс</b> «${esc(x.name)}»<span class="muted"> · ${mn(x.menu)}</span>`)));
   return out.length ? out.join('') : '<div class="muted">Нигде не используется. Позицию можно ' + (c.hist ? 'убрать в архив.' : 'удалить.') + '</div>';
 }
+/* фото позиции: список, одно основное (оно в таблице и на кнопке кассы); правится в окне, сохраняется вместе с карточкой */
+let PH = [];
+const phRows = () => PH.length ? PH.map((p, i) => `<div class="phr"><span class="thumb big"><img src="${esc(p.src)}" alt=""></span>
+  <label class="chk"><input type="radio" name="ph-main" data-phm="${i}" ${p.main ? 'checked' : ''}><span>Основное</span></label>
+  <button type="button" class="tb r" data-act="ph-del" data-i="${i}" data-tip="Убрать фото" aria-label="Убрать фото">${ico('trash')}</button></div>`).join('') : `<div class="muted">Фото нет.</div>`;
+const phDraw = () => { const l = $('#phl'); if (l) l.innerHTML = phRows(); };
 function catForm(c, isNew) {
+  PH = c.photos && c.photos.length ? c.photos.map(p => ({ ...p })) : c.photo ? [{ src: c.photo, main: 1 }] : [];
   const tabs = FTABS.concat(isNew ? [] : [['used', 'Где используется']]), n = c.nutr || {}, t = c.tech || {};
   const packs = D.packs.filter(p => p.org === S.org);
   const nf = (k, l, u) => `<div class="field"><label for="f-n${k}">${l}, ${u}</label><input class="input" id="f-n${k}" name="n${k}" inputmode="decimal" placeholder="0" value="${n[k] ?? ''}"></div>`;
@@ -542,9 +555,9 @@ function catForm(c, isNew) {
       <span class="hint">Значения на 100 г. Можно оставить пустыми.</span>
     </div>
     <div class="fpane" data-p="photo">
-      <div class="field"><span class="lbl">Фото</span><div class="photo-f"><span class="thumb big" id="f-prev">${c.photo ? `<img src="${esc(c.photo)}" alt="">` : ico('photo')}</span>
-        <input type="hidden" name="photo" id="f-photo" value="${esc(c.photo)}"><input type="file" accept="image/*" id="f-file" class="vh" data-photo aria-label="Выбрать фото">
-        <div class="photo-b"><label class="btn" for="f-file">${ico('photo')}Выбрать фото</label><button type="button" class="btn" data-act="photo-clear">Убрать</button><span class="hint">JPG или PNG. Показывается на кнопке блюда на кассе.</span></div></div></div>
+      <div class="phl" id="phl">${phRows()}</div>
+      <input type="file" accept="image/*" multiple id="f-file" class="vh" data-photo aria-label="Добавить фото">
+      <div class="photo-b"><label class="btn" for="f-file">${ico('plus')}Добавить фото</label><span class="hint">JPG или PNG, можно несколько сразу. Основное фото показывается в списке и на кнопке блюда на кассе, остальные — в карточке блюда.</span></div>
     </div>
     ${isNew ? '' : `<div class="fpane" data-p="used">${usedBlock(c)}</div>`}`;
 }
@@ -590,7 +603,7 @@ function saveCat(fd, c) {
   const prices = {};
   for (const p of ptsOf(S.org).filter(x => !x.base)) { const raw = String(fd.get('pt_' + p.id) ?? '').trim(); if (raw === '') continue; const v = num(raw); if (!(v >= 0)) { showPane('main'); toast(`Цена «${p.name}»: введите число`); return false; } prices[p.id] = v; }
   const pk = D.packs.find(p => p.id === fd.get('pack'));
-  const data = { prices, code, name, print: String(fd.get('print')).trim(), type: fd.get('type'), group: fd.get('group') || '', unit: pk ? pk.unit : fd.get('unit'), pack: pk ? pk.id : '', vat: fd.get('vat'), price, barcodes: bcs, photo: fd.get('photo') || '', nutr, tech: { comp: String(fd.get('comp')).trim(), desc: String(fd.get('desc')).trim() } };
+  const data = { prices, code, name, print: String(fd.get('print')).trim(), type: fd.get('type'), group: fd.get('group') || '', unit: pk ? pk.unit : fd.get('unit'), pack: pk ? pk.id : '', vat: fd.get('vat'), price, barcodes: bcs, photos: PH.map(p => ({ ...p })), photo: (PH.find(p => p.main) || PH[0] || {}).src || '', nutr, tech: { comp: String(fd.get('comp')).trim(), desc: String(fd.get('desc')).trim() } };
   if (c) { Object.assign(c, data); logAct(`Изменена позиция каталога «${name}»`, S.org, S.org); }
   else { D.cat.push({ id: uid('c'), org: S.org, archived: false, hist: false, ...data }); logAct(`В каталог добавлено «${name}»`, S.org, S.org); }
 }
@@ -1185,6 +1198,21 @@ document.addEventListener('mousedown', e => {
   };
   addEventListener('mousemove', mv); addEventListener('mouseup', up);
 });
+/* правая кнопка по заголовку колонки: подсветить колонку и выбрать выравнивание */
+const alClose = () => { const m = $('.almenu'); if (m) m.remove(); document.querySelectorAll('.colsel').forEach(x => x.classList.remove('colsel')); };
+document.addEventListener('contextmenu', e => {
+  const th = e.target.closest && e.target.closest('table.grid th[data-k]'); alClose(); if (!th) return;
+  e.preventDefault();
+  const tbl = th.closest('table'), i = [...th.parentNode.children].indexOf(th), k = th.dataset.k, cur = alOf(tbl.dataset.tbl, k) || (th.classList.contains('r') ? 'r' : 'l');
+  tbl.querySelectorAll('tr').forEach(tr => { const c = tr.children[i]; if (c) c.classList.add('colsel'); });
+  const m = document.createElement('div'); m.className = 'almenu'; m.setAttribute('role', 'menu');
+  m.innerHTML = [['l', 'По левому краю'], ['c', 'По центру'], ['r', 'По правому краю']].map(([v, t]) => `<button type="button" class="tb${cur === v ? ' on' : ''}" role="menuitem" data-act="col-al" data-tbl="${tbl.dataset.tbl}" data-k="${k}" data-v="${v}" data-tip="${t}" aria-label="${t}">${ico('al-' + v)}</button>`).join('');
+  document.body.appendChild(m);
+  m.style.left = Math.min(e.clientX, innerWidth - m.offsetWidth - 8) + 'px'; m.style.top = Math.min(e.clientY + 4, innerHeight - m.offsetHeight - 8) + 'px';
+});
+document.addEventListener('mousedown', e => { if (!(e.target.closest && e.target.closest('.almenu'))) alClose(); }, true);
+document.addEventListener('keydown', e => { if (e.key === 'Escape' && $('.almenu')) { alClose(); e.stopPropagation(); } }, true);
+addEventListener('scroll', alClose, true);
 /* двойной щелчок по краю — ширина снова по содержимому */
 document.addEventListener('dblclick', e => {
   const h = e.target.closest && e.target.closest('th .rz'); if (!h) return;
@@ -1694,6 +1722,7 @@ const A = {
       (S.cols = S.cols || {})[t] = { ...(S.cols[t] || {}), order, show };
     } });
   },
+  'col-al'(el) { const t = el.dataset.tbl, c = (S.cols = S.cols || {})[t] = S.cols[t] || {}; (c.al = c.al || {})[el.dataset.k] = el.dataset.v; alClose(); saveUI(); render(); },
   'cols-reset'(el) { delete (S.cols || {})[el.dataset.tbl]; closeModal(); render(); },
   /* порядок групп: меняем местами с соседом того же уровня прямо в D.groups */
   'cg-mv'(el) { gSwap(gById(S.cgrp), +el.dataset.id); },
@@ -1785,7 +1814,11 @@ const A = {
       save: () => { D.resched = D.resched.filter(x => x !== r); if (S.rsv === r.id) S.rsv = null; logAct('Отменена переоценка №' + (r.no || '') + ' на ' + rsAt(r.at), S.org, S.org); } });
   },
   'rs-ty'(el) { S.rsd.ty = el.dataset.id; RS_KEEP = true; render(); },
-  'rs-pick'(el) { const d = S.rsd, id = el.dataset.id; d.sel = el.checked ? [...new Set([...d.sel, id])] : d.sel.filter(x => x !== id); RS_KEEP = true; render(); },
+  'rs-pick'(el) {
+    const d = S.rsd, id = el.dataset.id, f = rsFound(d).map(c => c.id), a = f.indexOf(d.anchor), b = f.indexOf(id);
+    const ids = RS_SHIFT && a >= 0 && b >= 0 ? f.slice(Math.min(a, b), Math.max(a, b) + 1) : [id]; /* Shift+щелчок — диапазон от прошлой отметки */
+    d.sel = el.checked ? [...new Set([...d.sel, ...ids])] : d.sel.filter(x => !ids.includes(x)); d.anchor = id; RS_KEEP = true; render();
+  },
   'rs-all'() { const d = S.rsd; d.sel = [...new Set([...d.sel, ...rsFound(d).map(c => c.id)])]; RS_KEEP = true; render(); },
   'rs-none'() { S.rsd.sel = []; RS_KEEP = true; render(); },
   'rs-save'() { saveResched(); },
@@ -1886,7 +1919,7 @@ const A = {
   },
   'hk-pks'(el) { document.querySelectorAll('.pks').forEach(b => b.classList.toggle('on', b === el)); pkFilter(); },
   'hk-pka'() { document.querySelectorAll('.pklist .pk:not([hidden]) input:not(:disabled)').forEach(c => { c.checked = true; }); pkFilter(); },
-  'photo-clear'() { $('#f-photo').value = ''; $('#f-prev').innerHTML = ico('photo'); $('#f-file').value = ''; },
+  'ph-del'(el) { const [p] = PH.splice(+el.dataset.i, 1); if (p.main && PH[0]) PH[0].main = 1; phDraw(); },
 
   /* пользователи */
   'user-add'() {
@@ -2108,22 +2141,34 @@ document.addEventListener('mouseover', e => {
   const [lo, hi] = [S.calA, d.dataset.id].sort();
   document.querySelectorAll('.cal .cd').forEach(x => { const id = x.dataset.id; x.classList.toggle('mid', id > lo && id < hi); x.classList.toggle('s', id === lo && lo !== hi); x.classList.toggle('e', id === hi && lo !== hi); });
 });
+/* переоценка: Shift+щелчок отмечает диапазон, Ctrl+A — все найденные (не в поле ввода) */
+let RS_SHIFT = false;
+document.addEventListener('click', e => { RS_SHIFT = e.shiftKey; }, true);
+document.addEventListener('keydown', e => {
+  if (!(e.ctrlKey || e.metaKey) || e.code !== 'KeyA' || !$('.rslist [data-act="rs-pick"]') || (e.target.matches && e.target.matches('input:not([type=checkbox]),select,textarea'))) return;
+  e.preventDefault(); e.stopPropagation(); A['rs-all']();
+}, true);
 /* фото позиции: уменьшаем до 240 px по длинной стороне и храним как JPEG прямо в данных */
 document.addEventListener('change', e => {
-  const f = e.target.matches('[data-photo]') && e.target.files[0]; if (!f) return;
+  if (e.target.dataset.phm) { PH.forEach((p, i) => p.main = i === +e.target.dataset.phm ? 1 : 0); return; }
+  if (!e.target.matches('[data-photo]')) return;
+  [...e.target.files].forEach(phLoad); e.target.value = '';
+});
+function phLoad(f) {
   const img = new Image(), url = URL.createObjectURL(f);
   img.onload = () => {
     const k = Math.min(1, 240 / Math.max(img.width, img.height)), cv = document.createElement('canvas');
     cv.width = Math.round(img.width * k); cv.height = Math.round(img.height * k);
     cv.getContext('2d').drawImage(img, 0, 0, cv.width, cv.height);
     const data = cv.toDataURL('image/jpeg', 0.8); URL.revokeObjectURL(url);
-    $('#f-photo').value = data; $('#f-prev').innerHTML = `<img src="${data}" alt="">`;
+    PH.push({ src: data, main: PH.some(p => p.main) ? 0 : 1 }); phDraw();
   };
-  img.onerror = () => { URL.revokeObjectURL(url); toast('Не удалось открыть изображение'); };
+  img.onerror = () => { URL.revokeObjectURL(url); toast('Не удалось открыть изображение: ' + f.name); };
   img.src = url;
-});
+}
 document.addEventListener('change', e => {
-  const k = e.target.dataset.chg; if (!k) return;
+  const k = e.target.dataset.chg; if (!k || RENDERING) return;
+  if (k === 'cq') { cqRun(e.target.value); return; }
   S[k] = e.target.type === 'checkbox' ? e.target.checked : e.target.value;
   render();
 });

@@ -144,13 +144,14 @@ td.acts{text-align:right;white-space:nowrap;width:1%}
 }
 /* полоса значков над таблицей: одинаковая во всех справочниках; под значками подсказки */
 .tbar{display:flex;align-items:center;gap:6px;padding:8px 10px;border-bottom:1px solid var(--line);min-height:50px}
-.tb{width:34px;height:34px;display:inline-grid;place-items:center;border-radius:8px;border:1px solid var(--line);background:var(--card-hi);color:var(--tx-2)}
+.tb{width:34px;height:34px;display:inline-grid;place-items:center;border-radius:8px;border:1px solid var(--line-hi);background:var(--panel);color:var(--tx-2)}
 .tb svg{width:20px;height:20px}
+.tb.big svg{width:27px;height:27px}
 .tb.g{color:#2f9e5b}.tb.r{color:#d9453d}.tb.y{color:#c98a00}
 .tb[disabled]{opacity:.32;cursor:default}
 .tbar .sep{width:1px;height:22px;background:var(--line);margin:0 6px}
 .tbar .tb-t{margin-left:auto;padding:0 6px}
-@media (hover:hover){.tb:not([disabled]):hover{background:var(--line);border-color:var(--tx-3,var(--line))}}
+@media (hover:hover){.tb:not([disabled]):hover{background:var(--card-hi);border-color:var(--line-strong)}}
 tr[data-row]{cursor:pointer;user-select:none}
 tr[data-row].sel td{background:var(--acc-soft)}
 @media (hover:hover){tr[data-row]:not(.sel):hover td{background:var(--card-hi)}}

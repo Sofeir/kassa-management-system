@@ -346,7 +346,7 @@ function initMenus() {
       old.items.filter(i => i.scope === s).forEach(i => rows.set(i.id, { ...i }));
       old.over.filter(o => o.scope === s).forEach(o => { const r = rows.get(o.item); if (!r) return; if (o.price != null) r.price = o.price; if (o.hidden != null) r.hidden = o.hidden; });
     }
-    rows.forEach(r => { if (!r.hidden) D.items.push({ id: uid('i'), menu: m.id, cat: r.cat, coef: r.coef, section: r.section, price: r.price }); });
+    rows.forEach(r => { if (!r.hidden) D.items.push({ id: uid('i'), menu: m.id, cat: r.cat, coef: r.coef, section: r.section }); });
     old.combos.filter(c => ch.includes(c.scope)).forEach(c => D.combos.push({ id: uid('cb'), menu: m.id, name: c.name, price: c.price, groups: c.groups.map(g => ({ ...g, id: uid('g'), cats: [...g.cats] })) }));
     const all = old.hk.filter(h => ch.includes(h.scope)), replaced = new Set(all.map(h => h.from));
     all.filter(h => !replaced.has(h.id)).forEach(h => D.hk.push({ id: uid('hk'), menu: m.id, name: h.name, groups: h.groups.map(g => ({ id: uid('hg'), name: g.name, items: [...g.items] })) }));
@@ -354,7 +354,7 @@ function initMenus() {
 }
 function save() { try { localStorage.setItem(STORE_KEY, JSON.stringify(D)); } catch (_) {} }
 /* Доступ к сайту: роль = область (какие места видны; пусто = вся компания) + уровень на каждом разделе: нет / просмотр / правка */
-const SECS = [['overview', 'Обзор'], ['company', 'Управление кассами'], ['catalog', 'Справочники'], ['users', 'Пользователи'], ['reports', 'Отчёты и безопасность']];
+const SECS = [['overview', 'Обзор'], ['company', 'Управление кассами'], ['catalog', 'Справочники'], ['docs', 'Документы'], ['users', 'Пользователи'], ['reports', 'Отчёты и безопасность']];
 const ACCESS = [['none', 'Нет доступа'], ['view', 'Просмотр'], ['edit', 'Просмотр и правка']];
 function initRoles() {
   const all = (v) => Object.fromEntries(SECS.map(([id]) => [id, v]));
@@ -378,9 +378,13 @@ const itemName = it => (catById(it.cat) || { name: '—' }).name;
 const ptsOf = org => D.ptypes.filter(p => p.org === org);
 const ptBase = org => ptsOf(org).find(p => p.base) || ptsOf(org)[0];
 const ptById = id => D.ptypes.find(p => p.id === id);
+/* округление вида цен: шаг от 0,01 до 100 ₽, арифметически или всегда вверх */
+const ptRound = (v, p) => { const st = (p && p.round) || 0.01, k = v / st; return Math.round((p && p.rmode === 'up' ? Math.ceil(k - 1e-9) : Math.round(k)) * st * 100) / 100; };
+const ptRoundTxt = p => `до ${((p && p.round) || 0.01).toLocaleString('ru-RU')} ₽, ${p && p.rmode === 'up' ? 'вверх' : 'арифм.'}`;
 const menuPt = m => (m && ptById(m.pt)) || ptBase(m ? m.org : S.org);
 const catPrice = (c, pt) => { const v = c && pt && c.prices ? c.prices[pt] : null; return v != null && v !== '' ? v : c ? c.price : 0; };
-const itemPrice = it => it.price != null ? it.price : Math.round(catPrice(catById(it.cat), (menuPt(D.menus.find(m => m.id === it.menu)) || {}).id) * (it.coef || 1) * 100) / 100;
+/* цена позиции меню = цена вида цен меню × коэффициент; своей цены у позиции меню нет (старое it.price не читаем) */
+const itemPrice = it => Math.round(catPrice(catById(it.cat), (menuPt(D.menus.find(m => m.id === it.menu)) || {}).id) * (it.coef || 1) * 100) / 100;
 
 /* ---------- дерево ---------- */
 const isOrg = id => D.orgs.some(o => o.id === id);

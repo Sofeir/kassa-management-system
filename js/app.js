@@ -54,7 +54,7 @@ const MTABS = [['day', 'Меню'], ['combo', 'Комплексы'], ['assign', 
 const RTABS = [['sales', 'Продажи', 'rep'], ['security', 'Журнал безопасности', 'shield'], ['journal', 'Журнал изменений', 'log']];
 
 /* ---------- каркас ---------- */
-let RENDERING = false;
+let RENDERING = false, HK_RB = 0;
 function render() {
   fixState();
   if (S.out) { $('#app').innerHTML = outScreen(); return; }
@@ -64,7 +64,7 @@ function render() {
   const ft = $('.ctree'), fs = ft ? ft.scrollTop : 0, keep = RS_KEEP ? [($('.content') || {}).scrollTop, ($('.rslist') || {}).scrollTop] : null; RS_KEEP = false;
   /* тот же экран (галочка, правка, выделение) — прокрутку не сбрасываем; другой экран — открываем сверху */
   const vk = [S.page, S.ctab, S.mtab, S.rtab, S.uTab, S.cview, S.dview, S.menu, S.node, S.org, S.cpage, S.cgrp, S.msec].join('|'), cst = VIEW === vk ? ($('.content') || {}).scrollTop : 0; VIEW = vk;
-  const hg = $('.hk-grid'), ht = $('.hk-tree'), hgs = hg ? hg.scrollTop : 0, hgp = hg ? hg.dataset.p : '', hts = ht ? ht.scrollTop : 0;
+  const hg = $('.hk-grid'), ht = $('.hk-tree'), hgs = hg ? hg.scrollTop : 0, hgp = hg ? hg.dataset.p : '', hts = ht ? ht.scrollTop : 0; HK_RB = ($('.hkwin .rb-list') || {}).scrollLeft || 0;
   RENDERING = true; /* убранное поле с фокусом шлёт blur/change посреди замены — их пропускаем */
   $('#app').innerHTML = `<div class="app${RO() ? ' ro' : ''}"${hkOn() ? ' inert' : ''}>${sidebar()}<div class="main"><div class="top"><strong class="ttl">${page[1]}</strong><span class="grow"></span><span class="chip">${ico('info', 'x')} Тестовая версия · данные демонстрационные</span>${RO() ? `<span class="chip ro">${ico('eye', 'x')} Только просмотр</span>` : ''}${profile()}</div><div class="content">${withHelp(pageHtml())}</div></div></div>${flyout()}${hkWin()}`;
   RENDERING = false;
@@ -1038,10 +1038,17 @@ function saveCombo(fd, c) {
 const HK_COLORS = ['#3fbf8f', '#e0a43a', '#5aa0e6', '#c77be0', '#e5705f', '#4fc3c3'];
 const HK_W = 1024, HK_H = 768, HK_DEPTH = 3; /* глубже трёх уровней группы не вкладываются */
 const hkOn = () => S.page === 'company' && S.ctab === 'menu' && S.mtab === 'keys';
-function hkCtx() {
-  const m = menuCtx().m, modes = m ? hkFor(m.id) : [];
-  return { m, modes, cur: modes.find(x => x.id === S.hkMode) || modes[0] };
+function hkCtx(el) {
+  const m = menuCtx().m, modes = m ? hkFor(m.id) : [], id = el && el.dataset && el.dataset.id || S.hkMode;
+  return { m, modes, cur: modes.find(x => x.id === id) || modes[0] };
 }
+/* окно «Режимы горячих клавиш» — как в кассе: список с выбором, значки «переименовать / копия / удалить» и «Новый режим» */
+function hkModesBody() {
+  const { modes, cur } = hkCtx(), ro = RO();
+  const n = x => x.groups.reduce((s, g) => s + hkCnt(g), 0);
+  return `<div class="hk-modes">${modes.map((x, i) => `<div class="mrow ${x === cur ? 'on' : ''}"><button type="button" class="mpick" data-act="hk-mode" data-id="${x.id}"><span class="mr">${ico('check')}</span><span class="mtx"><b>${esc(x.name)}</b><span>${n(x) ? `${n(x)} ${plural(n(x), 'позиция', 'позиции', 'позиций')}` : 'пока пусто'}${i === 0 ? ' · при входе в смену' : ''}</span></span></button>${ro ? '' : `${i ? `<button type="button" class="ibtn" data-act="hk-mode-main" data-id="${x.id}" data-tip="Сделать основным">${ico('check')}</button>` : ''}<button type="button" class="ibtn rn" data-act="hk-mode-ren" data-id="${x.id}" data-tip="Переименовать">${ico('pencil')}</button><button type="button" class="ibtn cp" data-act="hk-mode-copy" data-id="${x.id}" data-tip="Сделать копию">${ico('copy')}</button><button type="button" class="ibtn bad" data-act="hk-mode-del" data-id="${x.id}" data-tip="Удалить режим" ${modes.length < 2 ? 'disabled' : ''}>${ico('trash')}</button>`}</div>`).join('')}</div>${ro ? '' : `<button type="button" class="btn p" data-act="hk-mode-add" style="width:100%;margin-top:12px">${ico('plus')}Новый режим</button>`}`;
+}
+function hkModesOpen() { openModal({ title: 'Режимы горячих клавиш', body: hkModesBody(), always: true, cancel: 'Закрыть' }); }
 const hkColor = (g, i) => g.color || HK_COLORS[i % HK_COLORS.length];
 const hkPush = () => { S.hkd.undo.push(JSON.stringify(S.hkd.groups)); S.hkd.redo = []; };
 const hkDirty = () => !!(S.hkd && S.hkd.undo.length);
@@ -1076,18 +1083,18 @@ function hkWin() {
   /* дерево слева: строки как в кассе (значок-перетаскивание, стрелка, папка/квадрат цвета группы, название, число) */
   const trow = (g, lvl, trail, i) => {
     const kids = g.kids || [], p = [...trail, g.id], on = path.join() === p.join(), isOpen = open[g.id] ?? path.includes(g.id);
-    return `<div class="tr ${on ? 'on' : ''}" data-act="hk-open" data-path="${p.join(',')}" style="padding-left:${10 + lvl * 18}px;--c:${hkColor(g, i)}"><span class="grip">${ico('grip')}</span><span class="chv ${kids.length ? (isOpen ? 'open' : '') : 'leaf'}" data-act="hk-fold" data-id="${g.id}">${ico('chev')}</span>${lvl === 1 ? `<span class="fi">${ico('folder')}</span>` : '<span class="cd"></span>'}<span class="nm">${esc(g.name)}</span><span class="cnt">${hkCnt(g)}</span></div>` + (kids.length && isOpen ? kids.map((k, j) => trow(k, lvl + 1, p, j)).join('') : '');
+    return `<div class="tr ${on ? 'on' : ''}" data-act="hk-open" data-path="${p.join(',')}" data-drop="${g.id}" ${ed && !S.hkSel ? `draggable="true" data-hkdrag="g" data-id="${g.id}"` : ''} style="padding-left:${10 + lvl * 18}px;--c:${hkColor(g, i)}"><span class="grip">${ico('grip')}</span><span class="chv ${kids.length ? (isOpen ? 'open' : '') : 'leaf'}" data-act="hk-fold" data-id="${g.id}">${ico('chev')}</span>${lvl === 1 ? `<span class="fi">${ico('folder')}</span>` : '<span class="cd"></span>'}<span class="nm">${esc(g.name)}</span><span class="cnt">${hkCnt(g)}</span></div>` + (kids.length && isOpen ? kids.map((k, j) => trow(k, lvl + 1, p, j)).join('') : '');
   };
-  const tree = `<div class="tr ${path.length ? '' : 'on'}" data-act="hk-open" data-path="" style="padding-left:10px"><span class="grip" style="visibility:hidden">${ico('grip')}</span><span class="cd" style="--c:var(--acc)"></span><span class="nm">Все группы</span><span class="cnt">${groups.length}</span></div>` + groups.map((g, i) => trow(g, 1, [], i)).join('');
+  const tree = `<div class="tr ${path.length ? '' : 'on'}" data-act="hk-open" data-path="" data-drop="" style="padding-left:10px"><span class="grip" style="visibility:hidden">${ico('grip')}</span><span class="cd" style="--c:var(--acc)"></span><span class="nm">Все группы</span><span class="cnt">${groups.length}</span></div>` + groups.map((g, i) => trow(g, 1, [], i)).join('');
   /* лента внутри группы: «назад» и группы первого уровня */
-  const ribbon = path.length ? `<div class="ribbon"><button class="rb-back" data-act="hk-open" data-path="${path.slice(0, -1).join(',')}" title="Назад на один шаг" aria-label="Назад">${ico('back')}</button><div class="rb-list">${groups.map((g, i) => `<button class="rb ${g.id === path[0] ? 'on' : ''}" data-act="hk-open" data-path="${g.id}" style="--c:${hkColor(g, i)}"><i></i><span>${esc(g.name)}</span></button>`).join('')}</div></div>` : '';
+  const ribbon = path.length ? `<div class="ribbon"><button class="rb-back" data-act="hk-open" data-path="${path.slice(0, -1).join(',')}" data-tip="Назад на один шаг" aria-label="Назад">${ico('back')}</button><div class="rb-list">${groups.map((g, i) => `<button class="rb ${g.id === path[0] ? 'on' : ''}" data-act="hk-open" data-path="${g.id}" style="--c:${hkColor(g, i)}"><i></i><span>${esc(g.name)}</span></button>`).join('')}</div></div>` : '';
   /* плитки */
   const list = node ? (node.kids || []) : groups, items = node ? node.items : [];
-  const dots = (a, id, t) => ed ? `<span class="em" data-act="${a}" data-id="${id}" data-pop title="${t}" role="button" aria-label="${t}">${ico('dots')}</span>` : '';
-  let tiles = list.map((g, i) => `<div class="hkt group ${ed ? 'edit' : ''}" role="button" tabindex="0" style="--c:${hkColor(g, i)}" ${ed ? 'draggable="true" data-hkdrag="g"' : ''} data-id="${g.id}" data-act="hk-open" data-path="${[...path, g.id].join(',')}">${dots('hk-tile', g.id, 'Действия с группой')}<span class="gi">${ico('folder')}</span><span class="nm">${esc(g.name)}</span></div>`).join('') + items.map(id => {
+  const sel = ed && S.hkSel ? S.hkSel : null, pk = id => !!sel && sel.includes(id);
+  const dots = (a, id, t) => sel ? `<span class="hk-cb">${ico('check')}</span>` : ed ? `<span class="em" data-act="${a}" data-id="${id}" data-pop data-tip="${t}" role="button" aria-label="${t}">${ico('dots')}</span>` : '';
+  let tiles = list.map((g, i) => `<div class="hkt group ${ed ? 'edit' : ''} ${pk(g.id) ? 'picked' : ''}" role="button" tabindex="0" style="--c:${hkColor(g, i)}" ${ed && !sel ? 'draggable="true" data-hkdrag="g"' : ''} data-id="${g.id}" data-act="${sel ? 'hk-selt' : 'hk-open'}" data-path="${[...path, g.id].join(',')}">${dots('hk-tile', g.id, 'Действия с группой')}<span class="gi">${ico('folder')}</span><span class="nm">${esc(g.name)}</span></div>`).join('') + items.map(id => {
     const r = inMenu.get(id), c = catById(id);
-    const em = ed ? `<span class="em" data-act="hk-dish-del" data-id="${node.id}" data-dish="${id}" title="Убрать из группы" role="button" aria-label="Убрать из группы">${ico('trash')}</span>` : '';
-    return `<div class="hkt dish ${r ? '' : 'off'} ${ed ? 'edit' : ''}" ${ed ? `draggable="true" data-hkdrag="d" data-id="${id}"` : ''}>${em}<span class="nm">${esc(r ? itemName(r.item) : c ? c.name : '—')}</span><span class="bot">${r ? `<span class="pr num">${rub(r.price)}</span>` : '<span class="off-tag">не продаётся</span>'}</span></div>`;
+    return `<div class="hkt dish ${r ? '' : 'off'} ${ed ? 'edit' : ''} ${pk(id) ? 'picked' : ''}" ${ed && !sel ? `draggable="true" data-hkdrag="d"` : ''} data-id="${id}" ${sel ? 'data-act="hk-selt" role="button" tabindex="0"' : ''}>${dots('hk-tile-d', id, 'Действия с блюдом')}<span class="nm">${esc(r ? itemName(r.item) : c ? c.name : '—')}</span><span class="bot">${r ? `<span class="pr num">${rub(r.price)}</span>` : '<span class="off-tag">не продаётся</span>'}</span></div>`;
   }).join('');
   if (!tiles) tiles = `<div class="hk-empty">${ico('folder')}<div class="t">${node ? 'В этой группе пока пусто' : cur ? 'Витрина пуста' : 'Режимов пока нет'}</div><div class="h">${ro ? 'Правки вам не разрешены.' : !cur ? 'Откройте список режимов вверху и добавьте первый.' : 'Добавьте блюда из каталога или создайте подгруппу. Быстрее всего — «Собрать из групп»: готовые группы появятся за один шаг.'}</div></div>`;
   /* всплывающие меню: в координатах окна, окно может быть уменьшено */
@@ -1096,22 +1103,26 @@ function hkWin() {
   if (P && P.k === 'tile' && ed && hkFind(groups, P.id)) {
     const b = (a, ic, t, cls = '') => `<button class="${cls}" data-act="${a}" data-id="${P.id}">${ico(ic)}${t}</button>`;
     pop = `<div class="hkpop" style="left:${Math.max(8, Math.min(P.x, HK_W - 232))}px;top:${Math.min(P.y, HK_H - 292)}px">${b('hk-grp-edit', 'pencil', 'Переименовать и цвет')}${b('hk-grp-dup', 'tpl', 'Дублировать')}${b('hk-grp-move', 'tree', 'Переместить в…')}${b('hk-grp-left', 'chev', 'Сдвинуть левее', 'l')}${b('hk-grp-right', 'chev', 'Сдвинуть правее', 'r')}<hr>${b('hk-grp-del', 'trash', 'Удалить группу', 'bad')}</div>`;
-  } else if (P && P.k === 'modes') {
-    const mb = (a, t, cls = '') => `<button class="${cls}" data-act="${a}">${t}</button>`;
-    pop = `<div class="hkpop wide" style="left:${Math.max(8, Math.min(P.x, HK_W - 272))}px;top:${P.y}px">${modes.map(x => `<button class="${x === cur ? 'on' : ''}" data-act="hk-mode" data-id="${x.id}">${x === cur ? ico('check') : '<span class="sp"></span>'}<span class="nm">${esc(x.name)}</span>${x === modes[0] ? '<span class="tag">при входе</span>' : ''}</button>`).join('')}${ro ? '' : `<hr>${mb('hk-mode-add', 'Новый режим')}${cur ? mb('hk-mode-ren', 'Переименовать') + mb('hk-mode-copy', 'Дублировать') + (cur === modes[0] ? '' : mb('hk-mode-main', 'Сделать основным')) + mb('hk-mode-del', 'Удалить режим', 'bad') : ''}`}</div>`;
+  } else if (P && P.k === 'dish' && ed && node && node.items.includes(P.id)) {
+    const b = (a, ic, t, cls = '', x = '') => `<button class="${cls}" data-act="${a}" data-id="${node.id}" data-dish="${P.id}" ${x}>${ico(ic)}${t}</button>`;
+    pop = `<div class="hkpop" style="left:${Math.max(8, Math.min(P.x, HK_W - 232))}px;top:${Math.min(P.y, HK_H - 190)}px">${b('hk-dish-sh', 'chev', 'Сдвинуть левее', 'l', 'data-dir="-1"')}${b('hk-dish-sh', 'chev', 'Сдвинуть правее', 'r', 'data-dir="1"')}<hr>${b('hk-dish-del', 'trash', 'Убрать с витрины', 'bad')}</div>`;
   }
   const k = hkFit(), dirty = hkDirty(), below = path.length < HK_DEPTH;
   return `<div class="hkwin-veil"><div class="hkwin" style="transform:scale(${k})" role="dialog" aria-label="Горячие клавиши">
-    <header class="hk-top"><div class="tl-l">${ed ? `<button class="hkb gh ic" data-act="hk-undo" data-tip="Отменить" aria-label="Отменить" ${dirty ? '' : 'disabled'}>${ico('undo')}</button><button class="hkb gh ic" data-act="hk-redo" data-tip="Вернуть" aria-label="Вернуть" ${S.hkd && S.hkd.redo.length ? '' : 'disabled'}>${ico('undo', 'flip')}</button><button class="hkb pri" data-act="hk-commit" ${dirty ? '' : 'disabled'}>Сохранить</button>` : `<span class="sub">Только просмотр. Правки вам не разрешены</span>`}</div><h2>Настройка горячих клавиш</h2><div class="tl-r"><button class="hkb bad" data-act="hk-exit">Выйти</button></div></header>
+    <header class="hk-top"><div class="tl-l">${ed ? `<button class="hkb gh ic" data-act="hk-undo" data-tip="Отменить" aria-label="Отменить" ${dirty ? '' : 'disabled'}>${ico('undo')}</button><button class="hkb gh ic" data-act="hk-redo" data-tip="Вернуть" aria-label="Вернуть" ${S.hkd && S.hkd.redo.length ? '' : 'disabled'}>${ico('undo', 'flip')}</button><button class="hkb gh ${sel ? 'on' : ''}" data-act="hk-sel">Выбрать</button><button class="hkb pri" data-act="hk-commit" ${dirty ? '' : 'disabled'}>Сохранить</button>` : `<span class="sub">Только просмотр. Правки вам не разрешены</span>`}</div><h2>Настройка горячих клавиш</h2><div class="tl-r"><button class="hkb bad" data-act="hk-exit">Выйти</button></div></header>
     <div class="hk-body"><aside class="hk-tree" aria-label="Структура кнопок"><div class="tl">${tree}</div></aside>
-      <main class="hk-main"><div class="hk-head"><div class="hk-bar"><button class="mode-btn" data-act="hk-modes" data-pop aria-haspopup="menu" title="Режимы горячих клавиш"><span class="mn">${cur ? esc(cur.name) : 'Нет режимов'}</span>${ico('chev')}</button>
-        ${ed ? `<button class="hkb" data-act="hk-fromcat" ${below ? '' : 'disabled'}>${ico('magic')}Собрать из групп</button><button class="hkb" data-act="hk-grp-add" ${below ? '' : `disabled title="Глубже ${HK_DEPTH} уровней кассиру неудобно — добавьте сюда товары"`}>${ico('folder-plus')}${path.length ? 'Добавить подгруппу' : 'Добавить группу'}</button><button class="hkb pri" data-act="hk-pick" ${node ? '' : 'disabled'}>${ico('plus')}Добавить товары</button>` : ''}</div>
+      <main class="hk-main"><div class="hk-head"><div class="hk-bar"><button class="mode-btn" data-act="hk-modes" aria-haspopup="dialog"><span class="mn">${cur ? esc(cur.name) : 'Нет режимов'}</span>${ico('chev')}</button>
+        ${ed ? `<button class="hkb" data-act="hk-fromcat" ${below ? '' : 'disabled'}>${ico('magic')}Собрать из групп</button><button class="hkb" data-act="hk-grp-add" ${below ? '' : 'disabled'}>${ico('folder-plus')}Добавить группу</button><button class="hkb pri" data-act="hk-pick" ${node ? '' : 'disabled'}>${ico('plus')}Добавить товары</button>` : ''}</div>
         ${path.length ? ribbon : '<div class="mode-row"></div>'}</div>
-        <div class="hk-grid" data-p="${path.join()}">${tiles}</div></main></div>
+        <div class="hk-grid ${sel ? 'selmode' : ''} ${sel && sel.length ? 'has-sel' : ''}" data-p="${path.join()}">${tiles}</div>
+        ${sel ? `<div class="hk-selbar"><button class="hkb" data-act="hk-sel">Отмена</button><span class="cnt">Выбрано: ${sel.length}</span><button class="hkb" data-act="hk-sel-all">Выбрать все</button><button class="hkb" data-act="hk-sel-move" ${sel.length ? '' : 'disabled'}>Переместить</button><button class="hkb bad" data-act="hk-sel-del" ${sel.length ? '' : 'disabled'}>Удалить</button></div>` : ''}</main></div>
+    <div class="hk-trash" id="hkTrash"><div class="tb">${ico('trash')}</div></div>
     ${pop}</div></div>`;
 }
 /* как fitGroupIcons в кассе: плитку растянули соседи — значок растёт вместе с ней (offsetHeight: окно может быть уменьшено transform) */
 function hkFitIcons() {
+  const rl = $('.hkwin .rb-list');
+  if (rl) { rl.scrollLeft = HK_RB; const on = rl.querySelector('.rb.on'); if (on) { if (on.offsetLeft < rl.scrollLeft) rl.scrollLeft = on.offsetLeft; else if (on.offsetLeft + on.offsetWidth > rl.scrollLeft + rl.clientWidth) rl.scrollLeft = on.offsetLeft + on.offsetWidth - rl.clientWidth; } }
   document.querySelectorAll('.hkt.group').forEach(t => { t.style.removeProperty('--gi'); const g = Math.min(36, Math.max(24, Math.round(t.offsetHeight * 0.28))); if (g > 24) t.style.setProperty('--gi', g + 'px'); });
 }
 /* окно уменьшается целиком, пока экран меньше 1024×768, и ничего не перекраивается */
@@ -1136,33 +1147,80 @@ function hkPickBody(m, node) {
     <div class="pkmain"><input class="input" id="pk-q" type="search" placeholder="Поиск по названию" aria-label="Поиск блюда"><div class="pkbar"><span class="muted sm" id="pk-n"></span><button type="button" class="btn sm" data-act="hk-pka">Выбрать всё найденное</button></div>
     <div class="pklist">${rows.map(r => `<label class="pk" data-s="${esc(r.item.section)}" data-n="${esc(itemName(r.item).toLowerCase())}"><input type="checkbox" name="d" value="${r.item.cat}" ${have.has(r.item.cat) ? 'checked disabled' : ''}><span class="pn">${esc(itemName(r.item))}</span>${have.has(r.item.cat) ? '<span class="tag n">уже в группе</span>' : `<b class="num">${rub(r.price)}</b>`}</label>`).join('') || '<div class="muted">В меню нет блюд. Сначала добавьте их в «Меню».</div>'}<div class="muted" id="pk-empty" hidden>Ничего не найдено.</div></div></div></div>`;
 }
-/* перетаскивание плиток: порядок внутри открытой группы */
+/* убрать группы и блюда по id из открытой группы (одно действие «Отменить») */
+function hkRemove(ids) {
+  const node = hkNode(S.hkd.groups), root = S.hkd.groups; hkPush();
+  ids.forEach(id => { const f = hkFind(root, id); if (f) f.list.splice(f.list.indexOf(f.g), 1); else if (node) node.items = node.items.filter(x => x !== id); });
+}
+/* перенос групп gs и блюд ds в группу dest (null — на верхний уровень, только для групп) */
+function hkMoveMany(gs, ds, dest) {
+  const node = hkNode(S.hkd.groups), root = S.hkd.groups; hkPush();
+  gs.forEach(id => { const f = hkFind(root, id); if (!f) return; f.list.splice(f.list.indexOf(f.g), 1); (dest ? (dest.kids = dest.kids || []) : root).push(f.g); });
+  if (dest && node) ds.forEach(id => { node.items = node.items.filter(x => x !== id); if (!dest.items.includes(id)) dest.items.push(id); });
+  if (dest) (S.hkOpen = S.hkOpen || {})[dest.id] = true;
+}
+/* перетаскивание: плитки и строки дерева. Порядок — между плитками; «внутрь» — на строку дерева или плитку группы; в корзину — убрать */
 let HK_DRAG = null;
-const hkClear = () => document.querySelectorAll('.hkt.over,.hkt.after,.hkt.drag').forEach(x => x.classList.remove('over', 'after', 'drag'));
+const hkClear = () => { document.querySelectorAll('.hkt.over,.hkt.after,.hkt.drag,.hkt.into,.hkwin .tr.into').forEach(x => x.classList.remove('over', 'after', 'drag', 'into')); const t = $('#hkTrash'); if (t) t.classList.remove('show', 'hot'); };
+/* можно ли тащимое положить в группу dest (id; '' — верх) */
+function hkCanInto(dest) {
+  const root = S.hkd.groups, node = hkNode(root), d = dest ? hkFind(root, dest) : null;
+  if (dest && !d) return false;
+  if (HK_DRAG.kind === 'd') return !!d && d.g !== node;
+  const f = hkFind(root, HK_DRAG.id); if (!f || (f.par ? f.par.id : '') === dest) return false;
+  if (d && (d.g === f.g || hkFind([f.g], dest))) return false;
+  return (d ? d.depth : 0) + hkHeight(f.g) <= HK_DEPTH;
+}
 document.addEventListener('dragstart', e => {
   const t = e.target.closest && e.target.closest('[data-hkdrag]'); if (!t || !S.hkd) return;
   HK_DRAG = { id: t.dataset.id, kind: t.dataset.hkdrag }; e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', t.dataset.id); t.classList.add('drag');
+  const tr = $('#hkTrash'); if (tr) tr.classList.add('show');
 });
 document.addEventListener('dragover', e => {
-  if (!HK_DRAG) return;
-  const t = e.target.closest('[data-hkdrag]'); if (!t || t.dataset.hkdrag !== HK_DRAG.kind || t.dataset.id === HK_DRAG.id) return;
-  e.preventDefault(); const r = t.getBoundingClientRect(); document.querySelectorAll('.hkt.over,.hkt.after').forEach(x => x.classList.remove('over', 'after'));
-  t.classList.add(e.clientX > r.left + r.width / 2 ? 'after' : 'over');
+  if (!HK_DRAG || !S.hkd) return;
+  document.querySelectorAll('.hkt.over,.hkt.after,.hkt.into,.hkwin .tr.into').forEach(x => x.classList.remove('over', 'after', 'into'));
+  const tr = $('#hkTrash'), onTr = !!e.target.closest('#hkTrash'); if (tr) tr.classList.toggle('hot', onTr);
+  if (onTr) { e.preventDefault(); return; }
+  const row = e.target.closest('.hkwin .tr[data-drop]');
+  if (row) { if (hkCanInto(row.dataset.drop)) { e.preventDefault(); row.classList.add('into'); } return; }
+  const t = e.target.closest('.hkt'); if (!t || t.dataset.id === HK_DRAG.id) return;
+  if (t.dataset.hkdrag === HK_DRAG.kind) { e.preventDefault(); const r = t.getBoundingClientRect(); t.classList.add(e.clientX > r.left + r.width / 2 ? 'after' : 'over'); }
+  else if (HK_DRAG.kind === 'd' && t.classList.contains('group') && hkCanInto(t.dataset.id)) { e.preventDefault(); t.classList.add('into'); }
 });
 document.addEventListener('drop', e => {
   if (!HK_DRAG || !S.hkd) return;
-  const t = e.target.closest('[data-hkdrag]'); if (!t || t.dataset.hkdrag !== HK_DRAG.kind || t.dataset.id === HK_DRAG.id) { hkClear(); HK_DRAG = null; return; }
-  e.preventDefault();
-  const after = t.classList.contains('after'), node = hkNode(S.hkd.groups), list = HK_DRAG.kind === 'g' ? hkList() : node && node.items;
-  const idOf = x => HK_DRAG.kind === 'g' ? x.id : x;
-  if (list) {
-    hkPush();
-    const from = list.findIndex(x => idOf(x) === HK_DRAG.id), [it] = list.splice(from, 1), to = list.findIndex(x => idOf(x) === t.dataset.id);
-    list.splice(to + (after ? 1 : 0), 0, it);
+  const drag = HK_DRAG; let did = false; e.preventDefault();
+  if (e.target.closest('#hkTrash')) { hkRemove([drag.id]); did = true; }
+  else {
+    const row = e.target.closest('.hkwin .tr[data-drop]'), t = e.target.closest('.hkt');
+    const into = row ? row.dataset.drop : t && t.dataset.hkdrag !== drag.kind && t.classList.contains('group') ? t.dataset.id : null;
+    if (into !== null && hkCanInto(into)) { const root = S.hkd.groups; hkMoveMany(drag.kind === 'g' ? [drag.id] : [], drag.kind === 'd' ? [drag.id] : [], into ? hkFind(root, into).g : null); did = true; }
+    else if (t && t.dataset.id !== drag.id && t.dataset.hkdrag === drag.kind) {
+      const after = t.classList.contains('after'), node = hkNode(S.hkd.groups), list = drag.kind === 'g' ? hkList() : node && node.items;
+      const idOf = x => drag.kind === 'g' ? x.id : x;
+      if (list) { hkPush(); const from = list.findIndex(x => idOf(x) === drag.id), [it] = list.splice(from, 1), to = list.findIndex(x => idOf(x) === t.dataset.id); list.splice(to + (after ? 1 : 0), 0, it); did = true; }
+    }
   }
-  HK_DRAG = null; render();
+  HK_DRAG = null; hkClear(); if (did) render();
 });
 document.addEventListener('dragend', () => { HK_DRAG = null; hkClear(); });
+/* лента групп листается мышью: зажали левую или правую кнопку и повели; протащили — нажатие на группу не засчитывается */
+{
+  let list = null, x0 = 0, s0 = 0, moved = false;
+  document.addEventListener('pointerdown', e => {
+    moved = false; list = e.target.closest && e.target.closest('.hkwin .rb-list');
+    if (!list || e.pointerType !== 'mouse' || (e.button !== 0 && e.button !== 2)) { list = null; return; }
+    x0 = e.clientX; s0 = list.scrollLeft; moved = false;
+  });
+  addEventListener('pointermove', e => {
+    if (!list) return; const dx = e.clientX - x0;
+    if (!moved && Math.abs(dx) < 6) return;
+    moved = true; list.scrollLeft = s0 - dx / hkFit();
+  });
+  addEventListener('pointerup', () => { list = null; });
+  document.addEventListener('click', e => { if (moved) { e.stopImmediatePropagation(); e.preventDefault(); moved = false; } }, true);
+  document.addEventListener('contextmenu', e => { if (e.target.closest && e.target.closest('.hkwin .rb-list')) e.preventDefault(); });
+}
 
 /* перетаскивание в справочниках: строки таблицы — на группу дерева, группы — по дереву, колонки — в окне настройки списка */
 let DRAG = null;
@@ -1914,19 +1972,20 @@ const A = {
   'grp-add'() { $('#grps').insertAdjacentHTML('beforeend', grpRow({ name: '', rule: 'exact', n: 1, cats: [] }, grpN++)); },
   'grp-del'(el) { el.closest('.grp').remove(); },
   /* горячие клавиши */
-  'hk-open'(el) { S.hkPath = el.dataset.path ? el.dataset.path.split(',') : []; S.hkPop = null; S.hkPath.forEach(id => { (S.hkOpen = S.hkOpen || {})[id] = true; }); render(); },
+  'hk-open'(el) { S.hkPath = el.dataset.path ? el.dataset.path.split(',') : []; S.hkPop = null; if (S.hkSel) S.hkSel = []; S.hkPath.forEach(id => { (S.hkOpen = S.hkOpen || {})[id] = true; }); render(); },
   'hk-fold'(el) { const id = el.dataset.id, o = S.hkOpen = S.hkOpen || {}; o[id] = !(o[id] ?? S.hkPath.includes(id)); render(); },
   'hk-mode'(el) {
     const { cur } = hkCtx();
     if (hkDirty() && el.dataset.id !== cur.id) { toast('Сначала сохраните правки или нажмите «Отменить»'); return; }
-    S.hkMode = el.dataset.id; S.hkPath = []; S.hkPop = null; S.hkd = null; render();
+    S.hkMode = el.dataset.id; S.hkPath = []; S.hkPop = null; S.hkSel = null; S.hkd = null; closeModal(); render();
   },
-  'hk-modes'(el) { S.hkPop = S.hkPop && S.hkPop.k === 'modes' ? null : { k: 'modes', ...hkPopAt(el, false) }; render(); },
+  'hk-modes'() { S.hkPop = null; hkModesOpen(); },
+  'hk-tile-d'(el) { S.hkPop = S.hkPop && S.hkPop.id === el.dataset.id ? null : { k: 'dish', id: el.dataset.id, ...hkPopAt(el, true) }; render(); },
   'hk-tile'(el) { S.hkPop = S.hkPop && S.hkPop.id === el.dataset.id ? null : { k: 'tile', id: el.dataset.id, ...hkPopAt(el, true) }; render(); },
   'hk-undo'() { const d = S.hkd; if (d && d.undo.length) { d.redo.push(JSON.stringify(d.groups)); d.groups = JSON.parse(d.undo.pop()); S.hkPop = null; render(); } },
   'hk-redo'() { const d = S.hkd; if (d && d.redo.length) { d.undo.push(JSON.stringify(d.groups)); d.groups = JSON.parse(d.redo.pop()); S.hkPop = null; render(); } },
   'hk-exit'() {
-    const go = () => { S.mtab = S.mtabPrev && S.mtabPrev !== 'keys' ? S.mtabPrev : 'day'; S.hkd = null; S.hkPath = []; S.hkPop = null; };
+    const go = () => { S.mtab = S.mtabPrev && S.mtabPrev !== 'keys' ? S.mtabPrev : 'day'; S.hkd = null; S.hkPath = []; S.hkPop = null; S.hkSel = null; };
     if (hkDirty()) openModal({ title: 'Выйти без сохранения?', label: 'Выйти', danger: true, body: '<p class="muted">Всё, что вы изменили с последнего сохранения, пропадёт. Данные останутся такими, какими были.</p>', save: go });
     else { go(); render(); }
   },
@@ -1937,17 +1996,17 @@ const A = {
     logAct(`Режим «${cur.name}»: изменена раскладка кнопок, групп ${g}, блюд ${n}`, mScope(m), S.org); toast('Раскладка сохранена'); save(); render();
   },
   'hk-mode-add'() { if (hkDirty()) { toast('Сначала сохраните правки или нажмите «Отменить»'); return; } S.hkPop = null; const m = menuCtx().m; askName('Новый режим', '', v => { const x = { id: uid('hk'), menu: m.id, name: v, groups: [] }; D.hk.push(x); S.hkMode = x.id; S.hkPath = []; logAct(`Создан режим кассы «${v}»`, mScope(m), S.org); }); },
-  'hk-mode-ren'() { S.hkPop = null; const { m, cur } = hkCtx(); askName('Название режима', cur.name, v => { cur.name = v; logAct(`Режим кассы переименован в «${v}»`, mScope(m), S.org); }); },
-  'hk-mode-copy'() {
+  'hk-mode-ren'(el) { S.hkPop = null; const { m, cur } = hkCtx(el); askName('Название режима', cur.name, v => { cur.name = v; logAct(`Режим кассы переименован в «${v}»`, mScope(m), S.org); }); },
+  'hk-mode-copy'(el) {
     if (hkDirty()) { toast('Сначала сохраните правки или нажмите «Отменить»'); return; }
-    S.hkPop = null; const { m, cur } = hkCtx();
+    S.hkPop = null; const { m, cur } = hkCtx(el);
     askName('Копия режима', cur.name + ' (копия)', v => { const x = { id: uid('hk'), menu: m.id, name: v, groups: hkClone(cur.groups, true) }; D.hk.push(x); S.hkMode = x.id; S.hkPath = []; logAct(`Создан режим кассы «${v}» (копия «${cur.name}»)`, mScope(m), S.org); });
   },
-  'hk-mode-main'() { S.hkPop = null; const { m, cur } = hkCtx(); D.hk = [cur, ...D.hk.filter(x => x !== cur)]; logAct(`Режим «${cur.name}» включается при входе`, mScope(m), S.org); save(); render(); },
-  'hk-mode-del'() {
-    S.hkPop = null; const { m, cur } = hkCtx();
+  'hk-mode-main'(el) { S.hkPop = null; const { m, cur } = hkCtx(el); D.hk = [cur, ...D.hk.filter(x => x !== cur)]; logAct(`Режим «${cur.name}» включается при входе`, mScope(m), S.org); closeModal(); save(); render(); },
+  'hk-mode-del'(el) {
+    S.hkPop = null; const { m, cur } = hkCtx(el), was = cur.id === hkCtx().cur.id;
     openModal({ title: 'Удалить режим «' + cur.name + '»?', label: 'Удалить', danger: true, body: '<p class="muted">Режим пропадёт на кассах этого меню. Блюда останутся.</p>',
-      save: () => { D.hk = D.hk.filter(x => x !== cur); S.hkMode = null; S.hkPath = []; S.hkd = null; logAct(`Удалён режим кассы «${cur.name}»`, mScope(m), S.org); } });
+      save: () => { D.hk = D.hk.filter(x => x !== cur); if (was) { S.hkMode = null; S.hkPath = []; S.hkd = null; } logAct(`Удалён режим кассы «${cur.name}»`, mScope(m), S.org); } });
   },
   'hk-grp-add'() {
     if (!S.hkd) return; S.hkPop = null; const node = hkNode(S.hkd.groups), list = hkList();
@@ -1968,7 +2027,7 @@ const A = {
     if (!S.hkd) return; S.hkPop = null; const f = hkFind(S.hkd.groups, el.dataset.id); if (!f) return;
     const h = hkHeight(f.g), opts = [['', 'Все группы (верхний уровень)', 0]];
     hkWalk(S.hkd.groups, (g, d) => { if (g === f.g || hkFind([f.g], g.id)) return; if (d + h <= HK_DEPTH) opts.push([g.id, g.name, d]); });
-    openModal({ title: `Переместить «${f.g.name}»`, body: `<div class="field"><label for="f-to">Куда</label><select class="input" id="f-to" name="to">${opts.map(([id, n, d]) => `<option value="${id}" ${(f.par ? f.par.id : '') === id ? 'selected' : ''}>${'— '.repeat(d)}${esc(n)}</option>`).join('')}</select></div>`,
+    openModal({ title: `Переместить «${f.g.name}»`, body: `<div class="field"><label for="f-to">Куда</label><select class="input" id="f-to" name="to">${opts.map(([id, n, d]) => `<option value="${id}" ${(f.par ? f.par.id : '') === id ? 'selected' : ''}>${'— '.repeat(Math.max(0, d - 1))}${esc(n)}</option>`).join('')}</select></div>`,
       save: fd => {
         const to = String(fd.get('to')), dest = to ? hkFind(S.hkd.groups, to).g : null; if ((f.par ? f.par.id : '') === to) return;
         hkPush(); f.list.splice(f.list.indexOf(f.g), 1); (dest ? (dest.kids = dest.kids || []) : S.hkd.groups).push(f.g); if (dest) (S.hkOpen = S.hkOpen || {})[dest.id] = true;
@@ -1977,6 +2036,30 @@ const A = {
   'hk-grp-left'(el) { hkShift(el, -1); },
   'hk-grp-right'(el) { hkShift(el, 1); },
   'hk-grp-del'(el) { if (!S.hkd) return; S.hkPop = null; const f = hkFind(S.hkd.groups, el.dataset.id); if (!f) return; hkPush(); f.list.splice(f.list.indexOf(f.g), 1); render(); },
+  'hk-sel'() { S.hkPop = null; S.hkSel = S.hkSel ? null : []; render(); },
+  'hk-selt'(el) { const a = S.hkSel || (S.hkSel = []), i = a.indexOf(el.dataset.id); if (i < 0) a.push(el.dataset.id); else a.splice(i, 1); render(); },
+  'hk-sel-all'() { if (!S.hkd) return; const node = hkNode(S.hkd.groups), all = [...hkList().map(g => g.id), ...(node ? node.items : [])]; S.hkSel = S.hkSel && S.hkSel.length === all.length ? [] : all; render(); },
+  'hk-sel-del'() {
+    if (!S.hkd || !S.hkSel || !S.hkSel.length) return; const n = S.hkSel.length;
+    openModal({ title: `Удалить выбранное (${n})?`, label: 'Удалить', danger: true, body: '<p class="muted">Группы уберутся вместе с вложенным, блюда — из этой группы. В каталоге блюда останутся. Это можно отменить кнопкой «Отменить» вверху.</p>',
+      save: () => { hkRemove(S.hkSel); S.hkSel = []; } });
+  },
+  'hk-sel-move'() {
+    if (!S.hkd || !S.hkSel || !S.hkSel.length) return; const node = hkNode(S.hkd.groups), root = S.hkd.groups;
+    const gs = S.hkSel.filter(id => hkFind(root, id)), ds = S.hkSel.filter(id => !hkFind(root, id));
+    const h = Math.max(0, ...gs.map(id => hkHeight(hkFind(root, id).g))), opts = [];
+    if (!ds.length && node) opts.push(['', 'Все группы (верхний уровень)', 0]);
+    hkWalk(root, (g, d) => { if (node && g === node) return; if (gs.some(id => id === g.id || hkFind([hkFind(root, id).g], g.id))) return; if (d + h <= HK_DEPTH) opts.push([g.id, g.name, d]); });
+    if (!opts.length) { toast('Некуда переместить: глубже трёх уровней группы не вкладываются'); return; }
+    openModal({ title: `Переместить выбранное (${S.hkSel.length})`, body: `<div class="field"><label for="f-to">Куда</label><select class="input" id="f-to" name="to">${opts.map(([id, n, d]) => `<option value="${id}">${'— '.repeat(Math.max(0, d - 1))}${esc(n)}</option>`).join('')}</select></div>`,
+      save: fd => { const to = String(fd.get('to')); hkMoveMany(gs, ds, to ? hkFind(root, to).g : null); S.hkSel = []; } });
+  },
+  'hk-dish-sh'(el) {
+    if (!S.hkd) return; S.hkPop = null; const node = hkNode(S.hkd.groups); if (!node) return;
+    const i = node.items.indexOf(el.dataset.dish), j = i + +el.dataset.dir;
+    if (i < 0 || j < 0 || j >= node.items.length) { toast(j < 0 ? 'Блюдо уже первое' : 'Блюдо уже последнее'); render(); return; }
+    hkPush(); node.items.splice(i, 1); node.items.splice(j, 0, el.dataset.dish); render();
+  },
   'hk-dish-del'(el) { if (!S.hkd) return; const g = (hkFind(S.hkd.groups, el.dataset.id) || {}).g; if (!g) return; hkPush(); g.items = g.items.filter(x => x !== el.dataset.dish); render(); },
   'hk-fromcat'() {
     if (!S.hkd) return; S.hkPop = null; const { m } = hkCtx(), rows = activeRows(m.id), secs = D.msecs.filter(s => rows.some(r => r.item.section === s));
@@ -2299,7 +2382,7 @@ render();
     tipEl.style.left = x + 'px'; tipEl.style.top = y + 'px';
   };
   document.addEventListener('mouseover', e => {
-    if (!e.target.closest) return; const el = e.target.closest('[data-tip]'); if (el === cur) return;
+    if (!e.target.closest) return; let el = e.target.closest('[data-tip],[title]:not([title=""])'); if (el && !el.dataset.tip && el.getAttribute('title')) { el.dataset.tip = el.getAttribute('title'); el.removeAttribute('title'); } if (el === cur) return;
     hide(); if (!el || !matchMedia('(hover:hover)').matches) return; cur = el;
     const icon = !el.textContent.trim() || el.matches('.qh,.ck');
     T = setTimeout(() => show(el), icon ? 0 : 2000);

@@ -459,7 +459,7 @@ const GRIDS = {
     used: { t: 'В меню', cls: 'r num', csv: c => catUsed(c.id), td: c => catUsed(c.id) || '' },
   }, all: () => catRows().rows.map(c => c.id) },
   msecs: { nosort: 1, cols: {
-    name: { t: 'Название', must: 1, def: 1, csv: r => r.id, fit: r => (r.k && !r.d ? txW(r.id.toUpperCase(), fnt(800, 13.5)) * 1.08 : txW(r.id, fnt(r.d && !r.k ? 500 : 700, 14))) + r.d * 22 + 30, td: r => `<span class="mstn" style="padding-left:${r.d * 22}px"><button class="fold ${r.k ? '' : 'none'} ${S.msShut?.[r.id] ? 'shut' : ''}" data-act="msfold" data-id="${esc(r.id)}" aria-label="Свернуть или развернуть">${ico('chev')}</button>${r.k && !r.d ? `<b class="msg-n">${esc(r.id)}</b>` : r.d && !r.k ? `<span>${esc(r.id)}</span>` : `<b>${esc(r.id)}</b>`}</span>` },
+    name: { t: 'Название', must: 1, def: 1, csv: r => r.id, fit: r => txW(r.id, fnt(r.d ? 500 : 700, 14)) + r.d * 22 + 30, td: r => `${msLines(r)}<span class="mstn" style="padding-left:${r.d * 22}px"><button class="fold ${r.k ? '' : 'none'} ${S.msShut?.[r.id] ? 'shut' : ''}" data-act="msfold" data-id="${esc(r.id)}" aria-label="Свернуть или развернуть">${ico('chev')}</button>${r.d ? `<span>${esc(r.id)}</span>` : `<b>${esc(r.id)}</b>`}</span>` },
     code: { t: 'Код', must: 1, def: 1, cls: 'r num', csv: r => D.msx[r.id].code, td: r => D.msx[r.id].code },
   }, all: () => msRows().map(r => r.id) },
   units: { def: { k: 'name', d: 1 }, cols: dictCols('units'), all: () => D.units.slice() },
@@ -498,7 +498,7 @@ const GRIDS = {
 };
 /* общая таблица справочника: полоса значков, шапка, строки с выделением и двойным щелчком */
 function gridCard(tbl, rows, bar, dbl, empty) {
-  const body = sortRows(tbl, rows.slice()).map(r => `<tr class="${rowCls(tbl, r.id)}${tbl === 'msecs' ? (r.k && !r.d ? ' msg' : r.d ? ' msub' : '') + (r.end ? ' mend' : '') : ''}" data-row="${esc(r.id)}" data-dbl="${dbl}" data-id="${esc(r.id)}"${tbl === 'msecs' ? ' draggable="true"' : ''}>${gridRow(tbl, r)}</tr>`).join('');
+  const body = sortRows(tbl, rows.slice()).map(r => `<tr class="${rowCls(tbl, r.id)}" data-row="${esc(r.id)}" data-dbl="${dbl}" data-id="${esc(r.id)}"${tbl === 'msecs' ? ' draggable="true"' : ''}>${gridRow(tbl, r)}</tr>`).join('');
   return `<div class="card flush">${tbar(tbl, bar)}${gridHead(tbl, rows, 'dict')}${body}</table>${rows.length ? '' : `<div class="empty">${empty}</div>`}</div>
     <div class="pager"><span class="muted">${rows.length ? `Всего: ${rows.length}` : ''}<span class="seln" data-tbl="${tbl}">${selTxt(selOf(tbl).length)}</span></span></div>`;
 }
@@ -684,9 +684,17 @@ const msSub = n => [n, ...msKids(n).flatMap(msSub)];
 const msNextCode = () => D.msecs.reduce((m, n) => Math.max(m, +D.msx[n].code || 0), 299999) + 1;
 const msSync = () => { D.msecs = msWalk().map(([n]) => n); };
 /* свёрнутые группы прячут подгруппы, как дерево каталога */
-const msTree = (p = '', d = 0) => msKids(p).flatMap(n => { const k = msKids(n).length; return [{ id: n, d, k }, ...(k && !S.msShut?.[n] ? msTree(n, d + 1) : [])]; });
-/* end: последняя строка блока «группа + подгруппы», под ней черта */
-const msRows = () => { const a = msTree(); a.forEach((r, i) => { r.end = (r.d > 0 || r.k > 0) && !(a[i + 1]?.d > 0); }); return a; };
+/* g[i]: у предка уровня i ниже есть ещё братья, по ним рисуется вертикальная линия дерева; last: последний среди братьев */
+const msTree = (p = '', d = 0, g = []) => { const ks = msKids(p); return ks.flatMap((n, i) => { const k = msKids(n).length, last = i === ks.length - 1; return [{ id: n, d, k, g, last }, ...(k && !S.msShut?.[n] ? msTree(n, d + 1, [...g, !last]) : [])]; }); };
+const msRows = () => msTree();
+/* группы, включённые в меню; у старых меню без списка: группы с позициями и их родители */
+const msOn = m => m.groups || (() => { const has = new Set(D.items.filter(i => i.menu === m.id).map(i => i.section)); return D.msecs.filter(x => msSub(x).some(y => has.has(y))); })();
+/* линии дерева: шаг 22 px, линия под центром стрелки родителя (отступ ячейки 20 + 11 минус половина толщины) */
+const msLines = r => { const x = i => 30.25 + i * 22; let h = '';
+  for (let i = 1; i < r.d; i++) if (r.g[i]) h += `<i class="tl v" style="left:${x(i - 1)}px"></i>`;
+  if (r.d) h += `<i class="tl ${r.last ? 'e' : 'v'}" style="left:${x(r.d - 1)}px"></i><i class="tl h" style="left:${x(r.d - 1)}px"></i>`;
+  if (r.k && !S.msShut?.[r.id]) h += `<i class="tl s" style="left:${x(r.d)}px"></i>`;
+  return h; };
 function cMsecs() {
   const rows = msRows(), one = selOf('msecs').length === 1 && selOf('msecs')[0], sib = one ? msKids(D.msx[one].parent) : [], gi = sib.indexOf(one);
   return ['', `<div class="note">${ico('info')}<span>${DICT.msecs.note}</span></div>` + gridCard('msecs', rows, [{ a: 'ms-add', i: 'folder-plus', t: 'Добавить группу или подгруппу (Ins)', c: 'g big', k: 'ins' }, { a: 'ms-edit-sel', i: 'pencil', t: 'Изменить', c: 'y', need: '1' }, '|', { a: 'ms-del-sel', i: 'trash', t: 'Удалить (Del)', c: 'r', need: '+', k: 'del' }, '|',
@@ -708,7 +716,7 @@ function saveMs(fd, old) {
   const m = D.msx[old], moved = m.parent !== parent;
   if (name !== old) {
     D.msecs[D.msecs.indexOf(old)] = name; D.msx[name] = m; delete D.msx[old];
-    D.msecs.forEach(x => { if (D.msx[x].parent === old) D.msx[x].parent = name; }); D.items.forEach(i => { if (i.section === old) i.section = name; }); S.sel = null;
+    D.msecs.forEach(x => { if (D.msx[x].parent === old) D.msx[x].parent = name; }); D.items.forEach(i => { if (i.section === old) i.section = name; }); D.menus.forEach(m => { if (m.groups) m.groups = m.groups.map(x => x === old ? name : x); }); S.sel = null;
   }
   Object.assign(m, { parent, code });
   if (moved) { D.msecs.splice(D.msecs.indexOf(name), 1); D.msecs.push(name); }
@@ -1011,7 +1019,7 @@ function pMenu() {
   return [acts, menuBar(c) + menuSeg() + body];
 }
 function mDay(m) {
-  const all = menuRows(m.id), inG = x => { const sub = msSub(x); return all.filter(r => sub.includes(r.item.section)); }, secs = D.msecs.filter(x => inG(x).length);
+  const all = menuRows(m.id), inG = x => { const sub = msSub(x); return all.filter(r => sub.includes(r.item.section)); }, en0 = msOn(m), vis = x => en0.includes(x) && (!D.msx[x].parent || vis(D.msx[x].parent)), secs = D.msecs.filter(vis);
   if (S.msec && !secs.includes(S.msec)) S.msec = '';
   const rows = S.msec ? inG(S.msec) : all, off = all.filter(r => r.item.off).length;
   /* сортировка внутри разделов по щелчку на заголовок: название, цена, «В продаже» */
@@ -1025,12 +1033,14 @@ function mDay(m) {
       <td class="tg"><button class="ck ${it.off ? '' : 'on'}" role="checkbox" aria-checked="${!it.off}" aria-label="В продаже: ${esc(itemName(it))}" data-tip="${it.off ? 'Вернуть в продажу' : 'Снять с продажи'}" data-act="item-toggle" data-id="${it.id}"><i>${ico('check')}</i></button></td></tr>`;
   }).join('');
   /* дерево групп меню, как дерево каталога: группа показывает и позиции подгрупп */
-  const mrec = (p, d) => msKids(p).filter(x => secs.includes(x)).map(x => { const k = msKids(x).some(y => secs.includes(y)), open = k && !S.msShut?.[x];
-    return `<div class="tn d${d + 1} ${S.msec === x ? 'on' : ''}" data-act="msec" data-s="${esc(x)}"><button class="fold ${k ? '' : 'none'} ${open ? '' : 'shut'}" data-act="msfold" data-id="${esc(x)}" aria-label="Свернуть или развернуть">${ico('chev')}</button><span class="nm">${esc(x)}</span><span class="cnt">${inG(x).length}</span></div>` + (open ? mrec(x, d + 1) : ''); }).join('');
-  const side = `<nav class="ctree" aria-label="Группы меню"><div class="tn root ${S.msec ? '' : 'on'}" data-act="msec" data-s="">${ico('menu')}<span class="nm">Всё меню</span><span class="cnt">${all.length}</span></div>${mrec('', 0)}${off ? `<div class="mt-n muted sm">Не продаётся: ${off}</div>` : ''}</nav>`;
+  /* в режиме выбора видны все группы из «Групп меню» с галочками; иначе только включённые в это меню */
+  const ed = S.msEdit === m.id, en = msOn(m), shown = ed ? D.msecs : secs;
+  const mrec = (p, d) => msKids(p).filter(x => shown.includes(x)).map(x => { const k = msKids(x).some(y => shown.includes(y)), open = k && !S.msShut?.[x], on = en.includes(x);
+    return `<div class="tn d${d + 1} ${!ed && S.msec === x ? 'on' : ''}" ${ed ? '' : `data-act="msec" data-s="${esc(x)}"`}><button class="fold ${k ? '' : 'none'} ${open ? '' : 'shut'}" data-act="msfold" data-id="${esc(x)}" aria-label="Свернуть или развернуть">${ico('chev')}</button><span class="nm">${esc(x)}</span>${ed ? `<button class="ck sm ${on ? 'on' : ''}" role="checkbox" aria-checked="${on}" aria-label="Показывать в меню: ${esc(x)}" data-tip="${on ? 'Скрыть группу в этом меню' : 'Показывать группу в этом меню'}" data-act="msgrp" data-s="${esc(x)}"><i>${ico('check')}</i></button>` : `<span class="cnt">${inG(x).length}</span>`}</div>` + (open ? mrec(x, d + 1) : ''); }).join('');
+  const side = `<nav class="ctree" aria-label="Группы меню">${tbar('mgr', [{ a: 'msgrp-edit', i: ed ? 'check' : 'eye', t: ed ? 'Готово: закончить выбор групп' : 'Выбрать группы, которые видны в этом меню', c: ed ? 'g' : 'y' }])}<div class="tn root ${!ed && !S.msec ? 'on' : ''}" ${ed ? '' : 'data-act="msec" data-s=""'}>${ico('menu')}<span class="nm">Всё меню</span><span class="cnt">${all.length}</span></div>${mrec('', 0)}${off ? `<div class="mt-n muted sm">Не продаётся: ${off}</div>` : ''}</nav>`;
   const bar = tbar('mi', [{ a: 'item-add', i: 'plus', t: 'Добавить позицию (Ins)', c: 'g big', k: 'ins' }, '|', { a: 'item-sale', id: 'on', i: 'sale-on', t: 'В продажу', c: 'g', need: '+' }, { a: 'item-sale', id: 'off', i: 'sale-off', t: 'Снять с продажи', c: 'y', need: '+' }, '|', { a: 'item-del-sel', i: 'trash', t: 'Убрать из меню (Del)', c: 'r', need: '+', k: 'del' }, '|', { a: 'menu-resched', i: 'percent', t: 'Переоценить отмеченные позиции: создать документ переоценки', c: 'g', dis: !all.length }, '|', { a: 'menu-print', i: 'print', t: 'Печать позиций в продаже', c: 'b', dis: all.length === off }]);
-  const tbl = `<div class="card flush">${bar}${rows.length ? `<table class="mi" data-tbl="mi"><tr>${sth('name', 'Позиция')}${sth('price', 'Цена', 'r')}${sth('sale', 'В продаже', 'tg')}</tr>${body}</table>` : `<div class="empty">${all.length ? 'В этом разделе пусто.' : 'В меню нет позиций. Добавьте первую.'}</div>`}</div>`;
-  return ['', `<div class="mlay">${all.length ? side : ''}<div class="mmain">${tbl}</div></div>`];
+  const tbl = `<div class="card flush">${bar}${rows.length ? `<table class="mi" data-tbl="mi"><tr>${sth('name', 'Позиция')}${sth('price', 'Цена', 'r')}${sth('sale', 'В продаже', 'tg')}</tr>${body}</table>` : `<div class="empty">${all.length ? 'В этой группе пусто.' : 'В меню нет позиций. Добавьте первую.'}</div>`}</div>`;
+  return ['', `<div class="mlay">${side}<div class="mmain">${tbl}</div></div>`];
 }
 /* окно «Добавить позицию»: слева группы справочника (как в горячих клавишах), справа поиск и список с галочками */
 const secOfCat = c => { for (const id of gAnc(c.group)) { const n = gById(id).name; if (D.msecs.includes(n)) return n; } return D.msecs.includes('Прочее') ? 'Прочее' : D.msecs[D.msecs.length - 1]; };
@@ -1960,6 +1970,11 @@ const A = {
   'cg-mv'(el) { gSwap(gById(S.cgrp), +el.dataset.id); },
   cpage(el) { S.cpage = (S.cpage || 0) + +el.dataset.id; render(); },
   gpick(el) { S.cgrp = el.dataset.id; render(); },
+  msgrp(el) { const m = menuCtx().m, x = el.dataset.s; if (!m) return; const on = new Set(msOn(m));
+    /* включение подгруппы включает и её родителей, иначе её не видно в дереве */
+    if (on.has(x)) on.delete(x); else for (let y = x; y; y = D.msx[y]?.parent) on.add(y);
+    m.groups = D.msecs.filter(y => on.has(y)); logAct(`Меню «${m.name}»: группа «${x}» ${on.has(x) ? 'показана' : 'скрыта'}`, mScope(m), S.org); save(); render(); },
+  'msgrp-edit'() { const m = menuCtx().m; S.msEdit = S.msEdit === m?.id ? '' : m?.id; render(); },
   msfold(el) { const id = el.dataset.id; (S.msShut = S.msShut || {})[id] = !S.msShut[id]; render(); },
   gfold(el) { const id = el.dataset.id; (S.gopen = S.gopen || {})[id] = !(S.gopen[id] ?? (!gById(id).parent || gAnc(S.cgrp).includes(id))); render(); },
   ftab(el) {
@@ -2000,7 +2015,7 @@ const A = {
   'ms-add'() {
     const s = selOf('msecs'), n = s.length === 1 && s[0]; if (!n) { msOpen('Новая группа меню', ''); return; }
     DEL_DO = id => (id === 'sub' ? msOpen(`Добавить подгруппу в группу «${n}»`, n) : msOpen('Новая группа меню', D.msx[n].parent));
-    openModal({ title: 'Добавить', cancel: 'Отмена', body: `<div class="dopts">${delOpt('grp', 'folder-plus', 'Добавить группу', `На одном уровне с «${esc(n)}».`)}${delOpt('sub', 'plus', 'Добавить подгруппу', `Внутри группы «${esc(n)}».`)}</div>` });
+    openModal({ title: 'Добавить', cancel: 'Отмена', body: `<div class="dopts">${delOpt('grp', 'folder-plus', 'Добавить группу', `На одном уровне с «${esc(n)}».`)}${delOpt('sub', 'plus', 'Добавить подгруппу', `В группу «${esc(n)}».`)}</div>` });
   },
   'ms-edit'(el) { msEdit(el.dataset.id); },
   'ms-edit-sel'() { msEdit(selOf('msecs')[0]); },

@@ -776,7 +776,7 @@ const ptMenus = p => D.menus.filter(m => m.org === p.org && menuPt(m) === p);
 const ptSet = p => (p.base ? 0 : D.cat.filter(c => c.org === p.org && c.prices && c.prices[p.id] != null).length);
 function cPtypes() {
   const rows = ptsOf(S.org);
-  return ['', `<div class="note">${ico('info')}<span>Вид цен — набор цен для группы меню: розничная, для сотрудников, для другой столовой. У каждого меню выбирается вид цен, и все меню одного вида продают по одним ценам. Основной вид — цена из карточки каталога. Цены других видов задаются в карточке позиции и переоценкой; если не задана, берётся основная.</span></div>` + gridCard('ptypes', rows, stdBar('pt', rows.length, 1), 'pt-edit', 'Видов цен пока нет.')];
+  return ['', `<div class="note">${ico('info')}<span>Вид цен — набор цен для группы меню: розничная, для сотрудников, для другой столовой. У каждого меню выбирается вид цен, и все меню одного вида продают по одним ценам. Основной вид — цена из карточки каталога. Цены других видов заполняются при создании вида (от другого вида с наценкой), меняются в карточке позиции и переоценкой; если не задана, берётся основная.</span></div>` + gridCard('ptypes', rows, stdBar('pt', rows.length, 1), 'pt-edit', 'Видов цен пока нет.')];
 }
 const PT_ROUND = [0.01, 0.1, 0.5, 1, 5, 10, 50, 100];
 const ptForm = p => `<div class="field"><label for="f-name">Название</label><input class="input" id="f-name" name="name" placeholder="Например: Для сотрудников" value="${esc(p.name)}"></div>
@@ -784,15 +784,20 @@ const ptForm = p => `<div class="field"><label for="f-name">Название</la
     <div class="field"><label for="f-rmode">Способ округления</label><select class="input" id="f-rmode" name="rmode"><option value="arith">Арифметически</option><option value="up" ${p.rmode === 'up' ? 'selected' : ''}>Всегда в большую сторону</option></select></div></div>
   <label class="chk"><input type="checkbox" name="vat" ${p.vat !== false ? 'checked' : ''}><span>Цена включает НДС</span></label>
   <div class="field"><label for="f-note">Комментарий</label><textarea class="input" id="f-note" name="note" rows="2" placeholder="Где действует, для кого">${esc(p.note || '')}</textarea></div>`;
-function savePt(fd, p, from) {
+/* новый вид цен: цены сразу из другого вида с наценкой; пустая наценка — своих цен нет, пока не будет переоценки */
+const ptFill = (from, pct = '') => `<div class="frow"><div class="field"><label for="f-pfrom">Цены от вида</label><select class="input" id="f-pfrom" name="pfrom">${ptsOf(S.org).map(x => `<option value="${x.id}" ${x === from ? 'selected' : ''}>${esc(x.name)}</option>`).join('')}</select></div>
+    <div class="field"><label for="f-ppct">Наценка, %</label><input class="input" id="f-ppct" name="ppct" inputmode="decimal" placeholder="Не заполнять цены" value="${pct}" data-tip="Например 10 — дороже на 10%, −5 — дешевле на 5%. Пусто — цены не заполнять"></div></div>`;
+function savePt(fd, p) {
   const name = String(fd.get('name')).trim(), note = String(fd.get('note')).trim(), round = num(fd.get('round')) || 0.01, rmode = fd.get('rmode') === 'up' ? 'up' : 'arith', vat = fd.get('vat') === 'on';
   if (!name) { toast('Введите название'); return false; }
   if (ptsOf(S.org).some(x => x !== p && x.name.toLowerCase() === name.toLowerCase())) { toast('Такой вид цен уже есть'); return false; }
   if (p) { Object.assign(p, { name, note, round, rmode, vat }); logAct(`Изменён вид цен «${name}»`, S.org, S.org); return; }
+  const from = ptById(fd.get('pfrom')), raw = String(fd.get('ppct') ?? '').trim().replace('−', '-'), pct = num(raw);
+  if (raw !== '' && !(pct > -100)) { toast('Наценка: введите число больше −100'); return false; }
   const n = { id: uid('pt'), org: S.org, name, note, round, rmode, vat };
   D.ptypes.push(n);
-  if (from) D.cat.forEach(c => { if (c.org === S.org && (from.base || (c.prices && c.prices[from.id] != null))) c.prices[n.id] = catPrice(c, from.id); });
-  logAct(`Добавлен вид цен «${name}»${from ? ` (копия «${from.name}»)` : ''}`, S.org, S.org);
+  if (from && raw !== '') D.cat.forEach(c => { if (c.org === S.org) (c.prices = c.prices || {})[n.id] = ptRound(catPrice(c, from.id) * (1 + pct / 100), n); });
+  logAct(`Добавлен вид цен «${name}»${from && raw !== '' ? `: цены от «${from.name}»${pct ? `, наценка ${pct}%` : ''}` : ''}`, S.org, S.org);
 }
 
 /* фасовка: банка 300 г, бутылка 0,5 л */
@@ -2025,8 +2030,8 @@ const A = {
   'ms-mv'(el) { const n = selOf('msecs')[0]; if (!n) return; const sib = msKids(D.msx[n].parent), o = sib[sib.indexOf(n) + +el.dataset.id]; if (!o) return; const a = D.msecs.indexOf(n), b = D.msecs.indexOf(o); D.msecs[a] = o; D.msecs[b] = n; msSync(); save(); render(); },
   'ms-csv'() { xlsxOut('Группы меню', 'msecs', msWalk().map(([id, d]) => ({ id, d }))); },
   'del-do'(el) { if (DEL_DO) DEL_DO(el.dataset.id); },
-  'pt-add'() { openModal({ title: 'Новый вид цен', body: ptForm({ name: '', note: '' }), save: fd => savePt(fd, null) }); },
-  'pt-copy'() { const p = ptById(selOf('ptypes')[0]); if (p) openModal({ title: 'Новый вид цен (копия)', body: ptForm({ ...p, name: p.name + ' (копия)', base: false }) + '<p class="muted sm">Цены скопируются из «' + esc(p.name) + '».</p>', save: fd => savePt(fd, null, p) }); },
+  'pt-add'() { openModal({ title: 'Новый вид цен', body: ptForm({ name: '', note: '' }) + ptFill(ptBase(S.org)), save: fd => savePt(fd, null) }); },
+  'pt-copy'() { const p = ptById(selOf('ptypes')[0]); if (p) openModal({ title: 'Новый вид цен (копия)', body: ptForm({ ...p, name: p.name + ' (копия)', base: false }) + ptFill(p, 0), save: fd => savePt(fd, null) }); },
   'pt-edit'(el) { const p = ptById(el.dataset.id); if (p) openModal({ title: p.name, body: ptForm(p), save: fd => savePt(fd, p) }); },
   'pt-del-sel'() {
     const ps = selOf('ptypes').map(ptById).filter(p => p && !p.base), base = ptBase(S.org);

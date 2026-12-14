@@ -1043,7 +1043,7 @@ function hkCtx() {
   return { m, modes, cur: modes.find(x => x.id === S.hkMode) || modes[0] };
 }
 const hkColor = (g, i) => g.color || HK_COLORS[i % HK_COLORS.length];
-const hkPush = () => S.hkd.undo.push(JSON.stringify(S.hkd.groups));
+const hkPush = () => { S.hkd.undo.push(JSON.stringify(S.hkd.groups)); S.hkd.redo = []; };
 const hkDirty = () => !!(S.hkd && S.hkd.undo.length);
 /* копия дерева групп; fresh = новые id (для копии режима), иначе id те же (черновик) */
 const hkClone = (gs, fresh) => gs.map((g, i) => ({ ...g, id: fresh ? uid('hg') : g.id, color: hkColor(g, i), items: [...g.items], kids: hkClone(g.kids || [], fresh) }));
@@ -1067,7 +1067,7 @@ function hkWin() {
   if (!hkOn()) return '';
   const { m, modes, cur } = hkCtx(); if (!m) return '';
   const ro = RO();
-  if (!ro && cur && (!S.hkd || S.hkd.id !== cur.id)) S.hkd = { id: cur.id, groups: hkClone(cur.groups, false), undo: [] };
+  if (!ro && cur && (!S.hkd || S.hkd.id !== cur.id)) S.hkd = { id: cur.id, groups: hkClone(cur.groups, false), undo: [], redo: [] };
   if (!cur || ro) S.hkd = null;
   const ed = !!S.hkd, groups = ed ? S.hkd.groups : cur ? cur.groups : [];
   const node = hkNode(groups), path = S.hkPath, open = S.hkOpen = S.hkOpen || {};
@@ -1102,8 +1102,7 @@ function hkWin() {
   }
   const k = hkFit(), dirty = hkDirty(), below = path.length < HK_DEPTH;
   return `<div class="hkwin-veil"><div class="hkwin" style="transform:scale(${k})" role="dialog" aria-label="Горячие клавиши">
-    <header class="hk-top"><div class="ti">${ico('grip')}</div><h2>Горячие клавиши</h2><div class="sub">${ro ? 'Только просмотр.<br>Правки вам не разрешены' : 'Режим настройки.<br>Изменения применятся после сохранения'}</div><div class="grow"></div>
-      ${ed ? `<button class="hkb gh" data-act="hk-undo" ${dirty ? '' : 'disabled'}>${ico('undo')}Отменить</button>` : ''}<button class="hkb gh" data-act="hk-exit">Выйти</button>${ed ? `<button class="hkb pri" data-act="hk-commit" ${dirty ? '' : 'disabled'}>Сохранить</button>` : ''}</header>
+    <header class="hk-top"><div class="tl-l">${ed ? `<button class="hkb gh ic" data-act="hk-undo" data-tip="Отменить" aria-label="Отменить" ${dirty ? '' : 'disabled'}>${ico('undo')}</button><button class="hkb gh ic" data-act="hk-redo" data-tip="Вернуть" aria-label="Вернуть" ${S.hkd && S.hkd.redo.length ? '' : 'disabled'}>${ico('undo', 'flip')}</button><button class="hkb pri" data-act="hk-commit" ${dirty ? '' : 'disabled'}>Сохранить</button>` : `<span class="sub">Только просмотр. Правки вам не разрешены</span>`}</div><h2>Настройка горячих клавиш</h2><div class="tl-r"><button class="hkb bad" data-act="hk-exit">Выйти</button></div></header>
     <div class="hk-body"><aside class="hk-tree" aria-label="Структура кнопок"><div class="tl">${tree}</div></aside>
       <main class="hk-main"><div class="hk-head"><div class="hk-bar"><button class="mode-btn" data-act="hk-modes" data-pop aria-haspopup="menu" title="Режимы горячих клавиш"><span class="mn">${cur ? esc(cur.name) : 'Нет режимов'}</span>${ico('chev')}</button>
         ${ed ? `<button class="hkb" data-act="hk-fromcat" ${below ? '' : 'disabled'}>${ico('magic')}Собрать из групп</button><button class="hkb" data-act="hk-grp-add" ${below ? '' : `disabled title="Глубже ${HK_DEPTH} уровней кассиру неудобно — добавьте сюда товары"`}>${ico('folder-plus')}${path.length ? 'Добавить подгруппу' : 'Добавить группу'}</button><button class="hkb pri" data-act="hk-pick" ${node ? '' : 'disabled'}>${ico('plus')}Добавить товары</button>` : ''}</div>
@@ -1924,7 +1923,8 @@ const A = {
   },
   'hk-modes'(el) { S.hkPop = S.hkPop && S.hkPop.k === 'modes' ? null : { k: 'modes', ...hkPopAt(el, false) }; render(); },
   'hk-tile'(el) { S.hkPop = S.hkPop && S.hkPop.id === el.dataset.id ? null : { k: 'tile', id: el.dataset.id, ...hkPopAt(el, true) }; render(); },
-  'hk-undo'() { if (S.hkd && S.hkd.undo.length) { S.hkd.groups = JSON.parse(S.hkd.undo.pop()); S.hkPop = null; render(); } },
+  'hk-undo'() { const d = S.hkd; if (d && d.undo.length) { d.redo.push(JSON.stringify(d.groups)); d.groups = JSON.parse(d.undo.pop()); S.hkPop = null; render(); } },
+  'hk-redo'() { const d = S.hkd; if (d && d.redo.length) { d.undo.push(JSON.stringify(d.groups)); d.groups = JSON.parse(d.redo.pop()); S.hkPop = null; render(); } },
   'hk-exit'() {
     const go = () => { S.mtab = S.mtabPrev && S.mtabPrev !== 'keys' ? S.mtabPrev : 'day'; S.hkd = null; S.hkPath = []; S.hkPop = null; };
     if (hkDirty()) openModal({ title: 'Выйти без сохранения?', label: 'Выйти', danger: true, body: '<p class="muted">Всё, что вы изменили с последнего сохранения, пропадёт. Данные останутся такими, какими были.</p>', save: go });
@@ -1933,7 +1933,7 @@ const A = {
   'hk-commit'() {
     const { m, cur } = hkCtx(), d = S.hkd; if (!d || !d.undo.length) return;
     let g = 0, n = 0; hkWalk(d.groups, x => { g++; n += x.items.length; });
-    cur.groups = d.groups; S.hkd = { id: cur.id, groups: hkClone(d.groups, false), undo: [] };
+    cur.groups = d.groups; S.hkd = { id: cur.id, groups: hkClone(d.groups, false), undo: [], redo: [] };
     logAct(`Режим «${cur.name}»: изменена раскладка кнопок, групп ${g}, блюд ${n}`, mScope(m), S.org); toast('Раскладка сохранена'); save(); render();
   },
   'hk-mode-add'() { if (hkDirty()) { toast('Сначала сохраните правки или нажмите «Отменить»'); return; } S.hkPop = null; const m = menuCtx().m; askName('Новый режим', '', v => { const x = { id: uid('hk'), menu: m.id, name: v, groups: [] }; D.hk.push(x); S.hkMode = x.id; S.hkPath = []; logAct(`Создан режим кассы «${v}»`, mScope(m), S.org); }); },

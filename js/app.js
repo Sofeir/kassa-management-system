@@ -459,8 +459,8 @@ const GRIDS = {
     used: { t: 'В меню', cls: 'r num', csv: c => catUsed(c.id), td: c => catUsed(c.id) || '' },
   }, all: () => catRows().rows.map(c => c.id) },
   msecs: { nosort: 1, cols: {
-    code: { t: 'Код', must: 1, def: 1, cls: 'r num', csv: r => D.msx[r.id].code, td: r => D.msx[r.id].code },
     name: { t: 'Название', must: 1, def: 1, csv: r => r.id, fit: r => (r.k && !r.d ? txW(r.id.toUpperCase(), fnt(800, 13.5)) * 1.08 : txW(r.id, fnt(r.d && !r.k ? 500 : 700, 14))) + r.d * 22 + 30, td: r => `<span class="mstn" style="padding-left:${r.d * 22}px"><button class="fold ${r.k ? '' : 'none'} ${S.msShut?.[r.id] ? 'shut' : ''}" data-act="msfold" data-id="${esc(r.id)}" aria-label="Свернуть или развернуть">${ico('chev')}</button>${r.k && !r.d ? `<b class="msg-n">${esc(r.id)}</b>` : r.d && !r.k ? `<span>${esc(r.id)}</span>` : `<b>${esc(r.id)}</b>`}</span>` },
+    code: { t: 'Код', must: 1, def: 1, cls: 'r num', csv: r => D.msx[r.id].code, td: r => D.msx[r.id].code },
   }, all: () => msRows().map(r => r.id) },
   units: { def: { k: 'name', d: 1 }, cols: dictCols('units'), all: () => D.units.slice() },
   vats: { def: { k: 'name', d: 1 }, cols: dictCols('vats'), all: () => D.vats.slice() },
@@ -1011,23 +1011,23 @@ function pMenu() {
   return [acts, menuBar(c) + menuSeg() + body];
 }
 function mDay(m) {
-  const all = menuRows(m.id), secs = D.msecs.filter(x => all.some(r => r.item.section === x));
+  const all = menuRows(m.id), inG = x => { const sub = msSub(x); return all.filter(r => sub.includes(r.item.section)); }, secs = D.msecs.filter(x => inG(x).length);
   if (S.msec && !secs.includes(S.msec)) S.msec = '';
-  const rows = S.msec ? all.filter(r => r.item.section === S.msec) : all, off = all.filter(r => r.item.off).length;
+  const rows = S.msec ? inG(S.msec) : all, off = all.filter(r => r.item.off).length;
   /* сортировка внутри разделов по щелчку на заголовок: название, цена, «В продаже» */
   const s = sortOf('mi'), MS = { name: r => itemName(r.item), price: r => r.price, sale: r => (r.item.off ? 1 : 0) }, sv = MS[s.k];
-  if (sv) rows.sort((a, b) => D.msecs.indexOf(a.item.section) - D.msecs.indexOf(b.item.section) || s.d * (typeof sv(a) === 'string' ? sv(a).localeCompare(sv(b), 'ru') : sv(a) - sv(b)));
+  if (sv) rows.sort((a, b) => s.d * (typeof sv(a) === 'string' ? sv(a).localeCompare(sv(b), 'ru') : sv(a) - sv(b)));
   const sth = (k, t, cls = '') => `<th class="srt ${cls}${s.k === k ? ' on' : ''}" data-act="sort" data-tbl="mi" data-id="${k}"><span class="tht">${t}</span>${s.k === k ? `<i class="ar">${s.d > 0 ? '▲' : '▼'}</i>` : ''}</th>`;
-  let sect = '';
   const body = rows.map(r => {
     const it = r.item;
-    let h = '';
-    if (!S.msec && it.section !== sect) { const first = !sect; /* в выбранной группе заголовок не повторяем */ sect = it.section; const n = rows.filter(x => x.item.section === sect).length; h = `${first ? '' : '<tr class="gap"><td colspan="3"></td></tr>'}<tr class="sect"><td colspan="3"><span>${esc(sect)}</span><em>${n}</em></td></tr>`; }
     const c = catById(it.cat) || { unit: '' }, mult = it.coef !== 1 ? ` <span class="muted sm">× ${it.coef.toLocaleString('ru-RU')} ${esc(c.unit)}</span>` : '';
-    return h + `<tr class="in${it.off ? ' off' : ''}${rowCls('mi', it.id)}" data-row="${it.id}" data-dbl="item-edit" data-id="${it.id}"><td>${esc(itemName(it))}${mult}${it.off ? ' <span class="tag n">не продаётся</span>' : ''}</td><td class="r num"><b>${rub(r.price)}</b></td>
+    return `<tr class="in${it.off ? ' off' : ''}${rowCls('mi', it.id)}" data-row="${it.id}" data-dbl="item-edit" data-id="${it.id}"><td>${esc(itemName(it))}${mult}${it.off ? ' <span class="tag n">не продаётся</span>' : ''}</td><td class="r num"><b>${rub(r.price)}</b></td>
       <td class="tg"><button class="ck ${it.off ? '' : 'on'}" role="checkbox" aria-checked="${!it.off}" aria-label="В продаже: ${esc(itemName(it))}" data-tip="${it.off ? 'Вернуть в продажу' : 'Снять с продажи'}" data-act="item-toggle" data-id="${it.id}"><i>${ico('check')}</i></button></td></tr>`;
   }).join('');
-  const side = `<nav class="mtree" aria-label="Разделы меню"><button class="mt ${S.msec ? '' : 'on'}" data-act="msec" data-s="">${ico('menu')}<span>Всё меню</span><em>${all.length}</em></button>${secs.map(x => `<button class="mt ${S.msec === x ? 'on' : ''}" data-act="msec" data-s="${esc(x)}">${ico('folder')}<span>${esc(x)}</span><em>${all.filter(r => r.item.section === x).length}</em></button>`).join('')}${off ? `<div class="mt-n muted sm">Не продаётся: ${off}</div>` : ''}</nav>`;
+  /* дерево групп меню, как дерево каталога: группа показывает и позиции подгрупп */
+  const mrec = (p, d) => msKids(p).filter(x => secs.includes(x)).map(x => { const k = msKids(x).some(y => secs.includes(y)), open = k && !S.msShut?.[x];
+    return `<div class="tn d${d + 1} ${S.msec === x ? 'on' : ''}" data-act="msec" data-s="${esc(x)}"><button class="fold ${k ? '' : 'none'} ${open ? '' : 'shut'}" data-act="msfold" data-id="${esc(x)}" aria-label="Свернуть или развернуть">${ico('chev')}</button><span class="nm">${esc(x)}</span><span class="cnt">${inG(x).length}</span></div>` + (open ? mrec(x, d + 1) : ''); }).join('');
+  const side = `<nav class="ctree" aria-label="Группы меню"><div class="tn root ${S.msec ? '' : 'on'}" data-act="msec" data-s="">${ico('menu')}<span class="nm">Всё меню</span><span class="cnt">${all.length}</span></div>${mrec('', 0)}${off ? `<div class="mt-n muted sm">Не продаётся: ${off}</div>` : ''}</nav>`;
   const bar = tbar('mi', [{ a: 'item-add', i: 'plus', t: 'Добавить позицию (Ins)', c: 'g big', k: 'ins' }, '|', { a: 'item-sale', id: 'on', i: 'sale-on', t: 'В продажу', c: 'g', need: '+' }, { a: 'item-sale', id: 'off', i: 'sale-off', t: 'Снять с продажи', c: 'y', need: '+' }, '|', { a: 'item-del-sel', i: 'trash', t: 'Убрать из меню (Del)', c: 'r', need: '+', k: 'del' }, '|', { a: 'menu-resched', i: 'percent', t: 'Переоценить отмеченные позиции: создать документ переоценки', c: 'g', dis: !all.length }, '|', { a: 'menu-print', i: 'print', t: 'Печать позиций в продаже', c: 'b', dis: all.length === off }]);
   const tbl = `<div class="card flush">${bar}${rows.length ? `<table class="mi" data-tbl="mi"><tr>${sth('name', 'Позиция')}${sth('price', 'Цена', 'r')}${sth('sale', 'В продаже', 'tg')}</tr>${body}</table>` : `<div class="empty">${all.length ? 'В этом разделе пусто.' : 'В меню нет позиций. Добавьте первую.'}</div>`}</div>`;
   return ['', `<div class="mlay">${all.length ? side : ''}<div class="mmain">${tbl}</div></div>`];

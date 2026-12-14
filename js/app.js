@@ -125,7 +125,7 @@ function tree() {
   const sel = scope(), path = chain(sel);
   const rows = (pid, d) => children(pid).filter(n => seeNode(n.id)).map(n => {
     const kids = children(n.id).filter(c => seeNode(c.id)).length, open = kids && (S.opened[n.id] ?? path.includes(n.id));
-    const right = n.type === 'kassa' ? `<span class="dot ${ST[statusOf(n)][0]}" title="${ST[statusOf(n)][1]}"></span>` : `<span class="cnt">${kassasUnder(n.id).filter(k => okNode(k.id)).length}</span>`;
+    const right = n.type === 'kassa' ? `<span class="dot ${ST[statusOf(n)][0]}" data-tip="${ST[statusOf(n)][1]}"></span>` : `<span class="cnt">${kassasUnder(n.id).filter(k => okNode(k.id)).length}</span>`;
     return `<div class="tn d${d} ${sel === n.id ? 'on' : ''} ${okNode(n.id) ? '' : 'dim'}" ${okNode(n.id) ? `data-act="pick" data-id="${n.id}"` : ''}>
       <button class="fold ${kids ? '' : 'none'} ${open ? '' : 'shut'}" data-act="fold" data-id="${n.id}" aria-label="Свернуть или развернуть">${ico('chev')}</button>
       ${ico(ICON_OF[n.type])}<span class="nm">${esc(n.name)}</span>${right}</div>` + (open ? rows(n.id, d + 1) : '');
@@ -156,7 +156,7 @@ function withHelp(h) {
 }
 /* страницы, привязанные к месту: слева дерево, справа содержимое */
 const withTree = inner => S.treeOff
-  ? `<div class="split off"><button class="rail" data-act="tree-toggle" title="Показать дерево" aria-label="Показать дерево">${ico('tree')}</button><div class="cmain">${inner}</div></div>`
+  ? `<div class="split off"><button class="rail" data-act="tree-toggle" data-tip="Показать дерево" aria-label="Показать дерево">${ico('tree')}</button><div class="cmain">${inner}</div></div>`
   : `<div class="split">${tree()}<div class="cmain">${inner}</div></div>`;
 
 /* Заголовок страницы: название места и путь (каждый шаг кликабелен); если выбрано не вся организация, есть кнопка «Назад» */
@@ -319,13 +319,13 @@ const selOf = tbl => (S.sel && S.sel.tbl === tbl ? S.sel.ids : []);
 const curOf = tbl => (S.sel && S.sel.tbl === tbl ? S.sel.cur : null);
 const rowCls = (tbl, id) => (selOf(tbl).includes(id) ? ' sel' : '') + (curOf(tbl) === id ? ' cur' : '');
 const needOk = (need, n) => !need || (need === '1' ? n === 1 : n > 0);
-const tbar = (tbl, items) => `<div class="tbar" data-tbl="${tbl}">${items.map(it => it === '|' ? '<span class="sep"></span>' : `<button type="button" class="tb ${it.c || ''}" data-act="${it.a}" ${it.id != null ? `data-id="${esc(it.id)}"` : ''} ${it.k ? `data-k="${it.k}"` : ''} data-need="${it.need || ''}" data-tip="${it.t}" aria-label="${it.t}" ${needOk(it.need, selOf(tbl).length) && !it.dis ? '' : 'disabled'}>${ico(it.i)}</button>`).join('')}${GRIDS[tbl] ? `<span class="sep"></span><button type="button" class="tb" data-act="cols" data-tbl="${tbl}" data-tip="Настроить список" aria-label="Настроить список">${ico('cols')}</button>` : ''}</div>`; /* настройка — всего списка, а не первой колонки */
+const tbar = (tbl, items) => `<div class="tbar" data-tbl="${tbl}">${items.map(it => it === '|' ? '<span class="sep"></span>' : `<button type="button" class="${it.txt ? 'btn sm p tbt' : 'tb ' + (it.c || '')}" data-act="${it.a}" ${it.id != null ? `data-id="${esc(it.id)}"` : ''} ${it.k ? `data-k="${it.k}"` : ''} data-need="${it.need || ''}" data-tip="${it.t}" aria-label="${it.t}" ${needOk(it.need, selOf(tbl).length) && !it.dis ? '' : 'disabled'}>${ico(it.i)}${it.txt || ''}</button>`).join('')}${GRIDS[tbl] ? `<span class="sep"></span><button type="button" class="tb" data-act="cols" data-tbl="${tbl}" data-tip="Настроить список" aria-label="Настроить список">${ico('cols')}</button>` : ''}</div>`; /* настройка — всего списка, а не первой колонки */
 const tbIcons = items => items.filter(Boolean).map(it => `<button type="button" class="tb ${it.c || ''}" data-act="${it.a}" ${it.id != null ? `data-id="${esc(it.id)}"` : ''} data-tip="${it.t}" aria-label="${it.t}">${ico(it.i)}</button>`).join('');
 function selSet(tbl, ids, anchor, cur) {
   S.sel = { tbl, ids, anchor, cur };
   const t = document.querySelector(`table[data-tbl="${tbl}"]`);
   if (t) t.querySelectorAll('tr[data-row]').forEach(r => { r.classList.toggle('sel', ids.includes(r.dataset.row)); r.classList.toggle('cur', r.dataset.row === cur); });
-  document.querySelectorAll(`.tbar[data-tbl="${tbl}"] .tb:not([data-need=""])`).forEach(b => { b.disabled = !needOk(b.dataset.need, ids.length); });
+  document.querySelectorAll(`.tbar[data-tbl="${tbl}"] [data-need]:not([data-need=""])`).forEach(b => { b.disabled = !needOk(b.dataset.need, ids.length); });
   const n = document.querySelector(`.seln[data-tbl="${tbl}"]`); if (n) n.textContent = selTxt(ids.length);
 }
 const selTxt = n => (n > 1 ? ` · выбрано ${n}` : '');
@@ -377,6 +377,8 @@ const MCTX = document.createElement('canvas').getContext('2d');
 let FAM = '';
 const fnt = (wt, px) => `${wt} ${px}px ${FAM || (FAM = getComputedStyle(document.body).fontFamily)}`;
 const txW = (s, f) => { MCTX.font = f; return MCTX.measureText(String(s ?? '')).width; };
+/* без fit меряем текст csv тем шрифтом, каким он нарисован: жирное имя, тег или обычный текст */
+const cellW = (c, r) => { const h = c.td ? String(c.td(r)) : '', s = c.csv(r); return /^<b>/.test(h) ? txW(s, fnt(700, 14)) : /^<span class="tag/.test(h) ? txW(s, fnt(600, 12)) + 20 : txW(s, fnt(400, 14)); };
 function gridW(tbl, rows) {
   const g = GRIDS[tbl], user = ((S.cols || {})[tbl] || {}).wd || {}; /* wd, не w: старые ширины от прежнего растягивания были искажены */
   /* колонки с переносом (название, категория…) без ширины: делят свободное место, но не уже min; остальные — точно по содержимому */
@@ -384,7 +386,7 @@ function gridW(tbl, rows) {
     if (user[k]) return [k, { w: user[k], min: user[k] }];
     const c = g.cols[k], h = (c.h ?? c.t).toUpperCase(), wrap = /\bwrap\b/.test(c.cls || '');
     const head = txW(h, fnt(600, 12)) + h.length * .6 + 14 + 20; /* стрелка сортировки, поля */
-    const cell = rows.reduce((m, r) => Math.max(m, c.fit ? c.fit(r) : c.csv ? txW(c.csv(r), fnt(400, 14)) : 0), 0);
+    const cell = rows.reduce((m, r) => Math.max(m, c.fit ? c.fit(r) : c.csv ? cellW(c, r) : 0), 0);
     const w = Math.ceil(Math.max(c.w || 0, head, (wrap ? Math.min(cell, 150) : cell) + 48)); /* 2×20 поля ячейки + 8 запас */
     return [k, wrap ? { min: w } : { w, min: w }];
   }));
@@ -550,7 +552,7 @@ function cItems() {
 
 /* форма позиции: закладки основное, штрихкоды, техкарта, БЖУ, фото, где используется */
 const FTABS = [['main', 'Основное'], ['bc', 'Штрихкоды'], ['tech', 'Техкарта'], ['nutr', 'БЖУ'], ['photo', 'Фото']];
-const bcChips = list => list.length ? list.map(b => `<span class="bcchip"><span class="num">${esc(b)}</span><button type="button" class="ibtn" data-act="bc-del" data-bc="${esc(b)}" title="Убрать штрихкод" aria-label="Убрать штрихкод ${esc(b)}">${ico('close')}</button></span>`).join('') : '<span class="muted">Штрихкодов пока нет.</span>';
+const bcChips = list => list.length ? list.map(b => `<span class="bcchip"><span class="num">${esc(b)}</span><button type="button" class="ibtn" data-act="bc-del" data-bc="${esc(b)}" data-tip="Убрать штрихкод" aria-label="Убрать штрихкод ${esc(b)}">${ico('close')}</button></span>`).join('') : '<span class="muted">Штрихкодов пока нет.</span>';
 function usedBlock(c) {
   const ms = [...new Set(D.items.filter(i => i.cat === c.id).map(i => i.menu))].map(menuById).filter(Boolean);
   const hk = D.hk.filter(m => hkUses(m.groups, c.id)), cb = D.combos.filter(x => x.groups.some(g => g.cats.includes(c.id)));
@@ -903,13 +905,13 @@ function cStructure() {
   if (t === 'kassa') return ['', kassaView(n)];
   const kids = children(id), ch = CHILD_OF[t], ks = kassasUnder(id);
   const on = ks.filter(k => statusOf(k) === 'online').length, fnW = ks.filter(k => fnDays(k) <= 30).length;
-  const acts = tbIcons([ch && { a: 'add', i: 'plus', t: 'Добавить: ' + ch[1].toLowerCase(), c: 'g big', id }, { a: 'rename', i: 'pencil', t: 'Переименовать', c: 'y', id }, t !== 'org' && { a: 'del', i: 'trash', t: 'Удалить', c: 'r', id }]);
-  return [acts, `<div class="kpis k3">
+  const acts = tbIcons([ch && { a: 'add', i: 'plus', t: 'Добавить: ' + ch[1].toLowerCase(), c: 'g big', id }, { a: 'rename', i: 'pencil', t: `Переименовать «${nameOf(id)}»`, c: 'y', id }, t !== 'org' && { a: 'del', i: 'trash', t: `Удалить «${nameOf(id)}»`, c: 'r', id }]);
+  return ['', `<div class="kpis k3">
       <div class="kpi"><div class="l">Касс</div><div class="v">${ks.length}</div><div class="d">${esc(nameOf(id))}</div></div>
       <div class="kpi"><div class="l">На связи</div><div class="v">${on} из ${ks.length}</div><div class="d">${ks.length - on ? ks.length - on + ' давно не выходили' : 'все на связи'}</div></div>
       <div class="kpi"><div class="l">Срок ФН заканчивается</div><div class="v ${fnW ? '' : 'm'}">${fnW || 'нет'}</div><div class="d">в ближайшие 30 дней</div></div>
     </div>
-    <div class="lvl">${LEVEL_OF[t]} <span class="muted">· ${kids.length}</span></div>
+    <div class="lvl lvlb">${LEVEL_OF[t]} <span class="muted">· ${kids.length}</span>${RO() ? '' : `<span class="lvl-tb">${acts}</span>`}</div>
     ${kids.length ? `<div class="ncards">${kids.map(ncard).join('')}</div>` : `<div class="card"><div class="empty">Здесь пока пусто.${ch ? ` Добавьте: ${ch[1].toLowerCase()}.` : ''}</div></div>`}`];
 }
 
@@ -1017,7 +1019,7 @@ function mDay(m) {
   const body = rows.map(r => {
     const it = r.item;
     let h = '';
-    if (it.section !== sect) { const first = !sect; sect = it.section; const n = rows.filter(x => x.item.section === sect).length; h = `${first ? '' : '<tr class="gap"><td colspan="3"></td></tr>'}<tr class="sect"><td colspan="3"><span>${esc(sect)}</span><em>${n}</em><button class="ibtn sadd" data-act="item-add" data-s="${esc(sect)}" title="Добавить в «${esc(sect)}»" aria-label="Добавить в «${esc(sect)}»">${ico('plus')}</button></td></tr>`; }
+    if (it.section !== sect) { const first = !sect; sect = it.section; const n = rows.filter(x => x.item.section === sect).length; h = `${first ? '' : '<tr class="gap"><td colspan="3"></td></tr>'}<tr class="sect"><td colspan="3"><span>${esc(sect)}</span><em>${n}</em><button type="button" class="tb g sadd" data-act="item-add" data-s="${esc(sect)}" data-tip="Добавить в «${esc(sect)}»" aria-label="Добавить в «${esc(sect)}»">${ico('plus')}</button></td></tr>`; }
     const c = catById(it.cat) || { unit: '' }, mult = it.coef !== 1 ? ` <span class="muted sm">× ${it.coef.toLocaleString('ru-RU')} ${esc(c.unit)}</span>` : '';
     return h + `<tr class="in${it.off ? ' off' : ''}${rowCls('mi', it.id)}" data-row="${it.id}" data-dbl="item-edit" data-id="${it.id}"><td>${esc(itemName(it))}${mult}${it.off ? ' <span class="tag n">не продаётся</span>' : ''}</td><td class="r num"><b>${rub(r.price)}</b></td>
       <td class="tg"><button class="ck ${it.off ? '' : 'on'}" role="checkbox" aria-checked="${!it.off}" aria-label="В продаже: ${esc(itemName(it))}" data-tip="${it.off ? 'Вернуть в продажу' : 'Снять с продажи'}" data-act="item-toggle" data-id="${it.id}"><i>${ico('check')}</i></button></td></tr>`;
@@ -1043,7 +1045,7 @@ function itemForm(row, m) {
   const it = row ? row.item : { cat: '', section: D.msecs[0], coef: 1 }, cat = catById(it.cat), pt = menuPt(m);
   const pick = `<div class="field"><span class="lbl">Позиция</span><div><b>${esc(itemName(it))}</b> <span class="muted">· «${esc(pt.name)}» ${rub(catPrice(cat, pt.id))}/${esc(cat ? cat.unit : '')}</span></div></div>`;
   return `${pick}<div class="frow"><div class="field"><label for="f-sec">Раздел</label><select class="input" id="f-sec" name="section">${D.msecs.map(s => `<option ${s === it.section ? 'selected' : ''}>${s}</option>`).join('')}</select></div>
-    <div class="field"><label for="f-coef" title="Сколько единицы справочника уходит на одну позицию меню: 100 г из килограмма = 0,1">Коэффициент</label><input class="input" id="f-coef" name="coef" inputmode="decimal" value="${it.coef}"></div></div>
+    <div class="field"><label for="f-coef" data-tip="Сколько единицы справочника уходит на одну позицию меню: 100 г из килограмма = 0,1">Коэффициент</label><input class="input" id="f-coef" name="coef" inputmode="decimal" value="${it.coef}"></div></div>
     <div class="muted sm">Цена в меню берётся из вида цен «${esc(pt.name)}» и меняется только документом «Переоценка».</div>`;
 }
 /* Окно «Где применено»: дерево мест с галочками. Место привязано только к одному меню: отмеченное забирается у другого. */
@@ -1059,16 +1061,9 @@ function menuWhereForm(m) {
 /* ---------- Комплексы: группы блюд с правилом и одна цена ---------- */
 function mCombo(m) {
   const list = combosFor(m.id);
-  const dishName = id => (catById(id) || { name: '—' }).name;
-  const cards = list.map(c => {
-    const sum = c.groups.reduce((s, g) => s + g.n, 0);
-    return `<div class="card combo"><div class="ch"><span class="tpl-ic">${ico('combo')}</span><div style="flex:1"><b>${esc(c.name)}</b><div class="muted sm">Групп: ${c.groups.length}, позиций в комплексе: ${sum}</div></div><b class="num cprice">${rub(c.price)}</b>
-      <button class="ibtn" data-act="combo-edit" data-id="${c.id}" title="Изменить">${ico('pencil')}</button><button class="ibtn bad" data-act="combo-del" data-id="${c.id}" title="Удалить">${ico('trash')}</button></div>
-      <ul class="grps">${c.groups.map(g => `<li><b>${esc(g.name)}</b> <span class="tag n">${ruleText(g)}</span><span class="muted"> из: ${g.cats.map(x => esc(dishName(x))).join(', ') || 'ничего не выбрано'}</span></li>`).join('')}</ul></div>`;
-  }).join('');
-  return [`<button class="btn p" data-act="combo-add">${ico('plus')}Комплекс</button>`, `
+  return ['', `
     <div class="note">${ico('info')}<span>Комплекс — набор блюд за одну цену. Блюда собраны в группы (салат, первое, напиток), у каждой группы своё правило: сколько позиций можно взять. Комплексы принадлежат меню «${esc(m.name)}» и работают на всех его кассах.</span></div>
-    ${cards || '<div class="card"><div class="empty">Комплексов пока нет. Добавьте первый.</div></div>'}`];
+    ${gridCard('combos', list, uBar('combo', 'комплекс', list.length), 'combo-edit', 'Комплексов пока нет. Добавьте первый.')}`];
 }
 function grpRow(g, i) {
   const dishes = D.cat.filter(c => c.org === S.org && c.type === 'dish' && !c.archived).sort(byName);
@@ -1077,15 +1072,14 @@ function grpRow(g, i) {
       <div class="field"><label>Правило</label><select class="input" name="gr${i}">${COMBO_RULES.map(([id, l]) => `<option value="${id}" ${id === g.rule ? 'selected' : ''}>${l}</option>`).join('')}</select></div>
       <div class="field"><label>Сколько</label><input class="input" name="gk${i}" inputmode="numeric" value="${g.n}"></div></div>
     <div class="checks">${dishes.map(d => `<label class="chk"><input type="checkbox" name="gd${i}" value="${d.id}" ${g.cats.includes(d.id) ? 'checked' : ''}><span>${esc(d.name)}</span></label>`).join('') || '<span class="muted">В справочнике нет блюд</span>'}</div>
-    <button type="button" class="btn sm bad" data-act="grp-del">${ico('trash')}Убрать группу</button></div>`;
+    <button type="button" class="tb r" data-act="grp-del" data-tip="Убрать группу" aria-label="Убрать группу">${ico('trash')}</button></div>`;
 }
 let grpN = 0;
 function comboForm(c) {
   grpN = c.groups.length;
   return `<div class="frow"><div class="field"><label for="f-name">Название комплекса</label><input class="input" id="f-name" name="name" required value="${esc(c.name)}"></div>
     <div class="field"><label for="f-price">Цена комплекса, ₽</label><input class="input" id="f-price" name="price" inputmode="decimal" required value="${c.price}"></div></div>
-    <div class="lvl" style="margin-top:4px">Группы блюд</div><div id="grps">${c.groups.map((g, i) => grpRow(g, i)).join('')}</div>
-    <button type="button" class="btn sm" data-act="grp-add">${ico('plus')}Группа</button>`;
+    <div class="lvl lvlb" style="margin-top:4px">Группы блюд<button type="button" class="tb g big" data-act="grp-add" data-tip="Добавить группу блюд" aria-label="Добавить группу блюд">${ico('plus')}</button></div><div id="grps">${c.groups.map((g, i) => grpRow(g, i)).join('')}</div>`;
 }
 function saveCombo(fd, c) {
   const name = String(fd.get('name')).trim(), price = num(fd.get('price')), m = menuCtx().m;
@@ -1110,7 +1104,7 @@ function hkCtx(el) {
 function hkModesBody() {
   const { modes, cur } = hkCtx(), ro = RO();
   const n = x => x.groups.reduce((s, g) => s + hkCnt(g), 0);
-  return `<div class="hk-modes">${modes.map((x, i) => `<div class="mrow ${x === cur ? 'on' : ''}"><button type="button" class="mpick" data-act="hk-mode" data-id="${x.id}"><span class="mr">${ico('check')}</span><span class="mtx"><b>${esc(x.name)}</b><span>${n(x) ? `${n(x)} ${plural(n(x), 'позиция', 'позиции', 'позиций')}` : 'пока пусто'}${i === 0 ? ' · при входе в смену' : ''}</span></span></button>${ro ? '' : `${i ? `<button type="button" class="ibtn" data-act="hk-mode-main" data-id="${x.id}" data-tip="Сделать основным">${ico('check')}</button>` : ''}<button type="button" class="ibtn rn" data-act="hk-mode-ren" data-id="${x.id}" data-tip="Переименовать">${ico('pencil')}</button><button type="button" class="ibtn cp" data-act="hk-mode-copy" data-id="${x.id}" data-tip="Сделать копию">${ico('copy')}</button><button type="button" class="ibtn bad" data-act="hk-mode-del" data-id="${x.id}" data-tip="Удалить режим" ${modes.length < 2 ? 'disabled' : ''}>${ico('trash')}</button>`}</div>`).join('')}</div>${ro ? '' : `<button type="button" class="btn p" data-act="hk-mode-add" style="width:100%;margin-top:12px">${ico('plus')}Новый режим</button>`}`;
+  return `<div class="hk-modes">${modes.map((x, i) => `<div class="mrow ${x === cur ? 'on' : ''}"><button type="button" class="mpick" data-act="hk-mode" data-id="${x.id}"><span class="mr">${ico('check')}</span><span class="mtx"><b>${esc(x.name)}</b><span>${n(x) ? `${n(x)} ${plural(n(x), 'позиция', 'позиции', 'позиций')}` : 'пока пусто'}${i === 0 ? ' · при входе в смену' : ''}</span></span></button>${ro ? '' : `${i ? `<button type="button" class="tb b" data-act="hk-mode-main" data-id="${x.id}" data-tip="Сделать основным">${ico('check')}</button>` : '<span class="tb-ph"></span>'}<button type="button" class="tb y" data-act="hk-mode-ren" data-id="${x.id}" data-tip="Переименовать">${ico('pencil')}</button><button type="button" class="tb g" data-act="hk-mode-copy" data-id="${x.id}" data-tip="Сделать копию">${ico('copy')}</button><button type="button" class="tb r" data-act="hk-mode-del" data-id="${x.id}" data-tip="Удалить режим" ${modes.length < 2 ? 'disabled' : ''}>${ico('trash')}</button>`}</div>`).join('')}</div>${ro ? '' : `<div class="hk-madd"><button type="button" class="tb g big" data-act="hk-mode-add" data-tip="Добавить режим" aria-label="Добавить режим">${ico('plus')}</button></div>`}`;
 }
 function hkModesOpen() { openModal({ title: 'Режимы горячих клавиш', body: hkModesBody(), always: true, cancel: 'Закрыть' }); }
 const hkColor = (g, i) => g.color || HK_COLORS[i % HK_COLORS.length];
@@ -1193,7 +1187,7 @@ function hkFitIcons() {
 /* окно уменьшается целиком, пока экран меньше 1024×768, и ничего не перекраивается */
 addEventListener('resize', () => { const w = $('.hkwin'); if (w) w.style.transform = `scale(${hkFit()})`; });
 const hkPopAt = (el, right) => { const w = $('.hkwin').getBoundingClientRect(), b = el.getBoundingClientRect(), k = w.width / HK_W; return { x: ((right ? b.right : b.left) - w.left) / k - (right ? 224 : 0), y: (b.bottom - w.top) / k + 4 }; };
-const hkSwatches = c => `<div class="field"><label>Цвет плитки</label><div class="hkcols">${HK_COLORS.map(x => `<label class="hksw" title="${x}"><input type="radio" name="color" value="${x}" ${c === x ? 'checked' : ''}><i style="--c:${x}"></i></label>`).join('')}</div></div>`;
+const hkSwatches = c => `<div class="field"><label>Цвет плитки</label><div class="hkcols">${HK_COLORS.map(x => `<label class="hksw" data-tip="${x}"><input type="radio" name="color" value="${x}" ${c === x ? 'checked' : ''}><i style="--c:${x}"></i></label>`).join('')}</div></div>`;
 const hkNameForm = (name, color) => `<div class="field"><label for="f-name">Название группы</label><input class="input" id="f-name" name="name" required placeholder="Например: Первые блюда" value="${esc(name)}"></div>${hkSwatches(color)}`;
 /* окно «Добавить товары»: слева разделы меню, справа блюда с поиском. Фильтр и счётчик работают на месте, без перерисовки */
 function pkFilter() {
@@ -1435,11 +1429,11 @@ Object.assign(GRIDS, {
     name: { t: 'Пользователь', must: 1, def: 1, csv: u => u.name, td: u => `<b>${esc(u.name)}</b>` },
     profile: { t: 'Профиль', def: 1, csv: u => (uProf(u) || {}).name || '', td: u => (uProf(u) ? `<span class="tag i">${esc(uProf(u).name)}</span>` : '—') },
     access: { t: 'Допуск', def: 1, cls: 'wrap muted', csv: uAcc },
-    pin: { t: 'PIN', def: 1, cls: 'muted', td: () => '••••' },
+    pin: { t: 'PIN', def: 1, cls: 'muted', fit: () => txW('••••', fnt(400, 14)), td: () => '••••' },
   }, all: () => uList().map(u => u.id) },
   profiles: { cols: {
     name: { t: 'Профиль', must: 1, def: 1, csv: p => p.name, td: p => `<b>${esc(p.name)}</b>` },
-    n: { t: 'Прав', def: 1, cls: 'r num', csv: p => p.rights.length, td: p => `${p.rights.length} из ${RIGHTS.length}` },
+    n: { t: 'Прав', def: 1, cls: 'r num', csv: p => p.rights.length, fit: p => txW(`${p.rights.length} из ${RIGHTS.length}`, fnt(400, 14)), td: p => `${p.rights.length} из ${RIGHTS.length}` },
     users: { t: 'Пользователей', def: 1, cls: 'r num', csv: p => D.users.filter(u => u.profile === p.id).length },
     rights: { t: 'Права', def: 1, cls: 'wrap', csv: p => RIGHTS.filter(r => p.rights.includes(r[0])).map(r => r[1]).join(', '), td: p => RIGHTS.filter(r => p.rights.includes(r[0])).map(r => `<span class="tag n">${r[1]}</span>`).join(' ') },
   }, all: () => pList().map(p => p.id) },
@@ -1450,10 +1444,28 @@ Object.assign(GRIDS, {
     perms: { t: 'Разделы', def: 1, cls: 'wrap', csv: rTxt, td: rTags },
   }, all: () => D.roles.map(r => r.id) },
   staff: { cols: {
-    name: { t: 'Сотрудник', must: 1, def: 1, csv: x => x.name, td: x => `<b>${esc(x.name)}</b>${x.id === staffNow().id ? ' <span class="tag n">сейчас вы</span>' : ''}` },
+    name: { t: 'Сотрудник', must: 1, def: 1, csv: x => x.name, fit: x => txW(x.name, fnt(700, 14)) + (x.id === staffNow().id ? txW('сейчас вы', fnt(600, 12)) + 26 : 0), td: x => `<b>${esc(x.name)}</b>${x.id === staffNow().id ? ' <span class="tag n">сейчас вы</span>' : ''}` },
     role: { t: 'Роль', def: 1, csv: x => (roleOf(x) || {}).name || '', td: x => (roleOf(x) ? `<span class="tag i">${esc(roleOf(x).name)}</span>` : '—') },
     scope: { t: 'Видит', def: 1, cls: 'wrap muted', csv: x => (roleOf(x) ? roleScope(roleOf(x)) : '—') },
   }, all: () => D.staff.map(x => x.id) },
+});
+const tplKs = t => D.nodes.filter(k => k.type === 'kassa' && k.tpl === t.id);
+const tplUse = t => { const ks = tplKs(t), diff = ks.filter(k => !tplMatch(k, t)).length; return ks.length ? `${ks.length} ${plural(ks.length, 'касса', 'кассы', 'касс')}${diff ? `, ${diff} ${plural(diff, 'изменена', 'изменены', 'изменены')} вручную` : ''}` : 'не применён'; };
+const tplSrc = t => { const k = t.from && nodeById(t.from); return k ? `${k.name}, ${nameOf(k.parent)}` : 'создан вручную'; };
+const comboGrps = c => c.groups.map(g => `${g.name}: ${ruleText(g)}`).join('; ');
+Object.assign(GRIDS, {
+  combos: { cols: {
+    name: { t: 'Комплекс', must: 1, def: 1, csv: c => c.name, td: c => `<b>${esc(c.name)}</b>` },
+    grps: { t: 'Группы блюд', def: 1, cls: 'wrap muted', csv: comboGrps },
+    n: { t: 'Позиций', def: 1, cls: 'r num', csv: c => c.groups.reduce((x, g) => x + g.n, 0) },
+    price: { t: 'Цена', def: 1, cls: 'r num', csv: c => c.price, fit: c => txW(rub(c.price), fnt(700, 14)), td: c => `<b>${rub(c.price)}</b>` },
+  }, all: () => combosFor(menuCtx().m.id).map(c => c.id) },
+  tpls: { cols: {
+    name: { t: 'Шаблон', must: 1, def: 1, csv: t => t.name, td: t => `<b>${esc(t.name)}</b>` },
+    src: { t: 'Снят с кассы', def: 1, cls: 'wrap muted', csv: tplSrc },
+    eq: { t: 'Оборудование', def: 1, cls: 'wrap muted', csv: t => eqSummary(t.eq).map(([a, b]) => `${a}: ${b}`).join('; ') },
+    use: { t: 'Применён', def: 1, cls: 'wrap', csv: tplUse },
+  }, all: () => D.templates.filter(t => t.org === S.org).map(t => t.id) },
 });
 /* шапка значков, как у справочников: добавить, изменить, удалить, Excel */
 const uBar = (pre, what, n, many) => [{ a: pre + '-add', i: 'plus', t: `Добавить ${what} (Ins)`, c: 'g big', k: 'ins' }, { a: pre + '-edit-sel', i: 'pencil', t: 'Изменить (Enter)', c: 'y', need: '1' }, '|', { a: pre + '-del-sel', i: 'trash', t: 'Удалить (Del)', c: 'r', need: many ? '+' : '1', k: 'del' }, '|', xlsBtn(pre + '-csv', n)];
@@ -1556,7 +1568,7 @@ const tplById = id => D.templates.find(t => t.id === id);
 function tplTag(k) {
   const t = k.tpl && tplById(k.tpl);
   if (!t) return '<span class="muted">без шаблона</span>';
-  return tplMatch(k, t) ? `<span class="tag tn" title="${esc(t.name)}">${esc(t.name)}</span>` : `<span class="tag w tn" title="${esc(t.name)}: настройки кассы поменяли после применения шаблона">изменена · ${esc(t.name)}</span>`;
+  return tplMatch(k, t) ? `<span class="tag tn" data-tip="${esc(t.name)}">${esc(t.name)}</span>` : `<span class="tag w tn" data-tip="${esc(t.name)}: настройки кассы поменяли после применения шаблона">изменена · ${esc(t.name)}</span>`;
 }
 const eqSummary = e => [
   ['ККТ', `${e.kkt.model}, ${e.kkt.conn}`], ['Эквайринг', !acqOn(e) ? 'нет' : `${e.acq.model}, ${e.acq.conn}`],
@@ -1564,17 +1576,11 @@ const eqSummary = e => [
   ['Дисплей покупателя', e.display.on ? 'есть' : 'нет'], ['СБП', e.sbp ? 'включена' : 'выключена'],
 ];
 function pTemplates() {
-  const sc = scope(), ts = D.templates.filter(t => t.org === S.org);
-  return [`<button class="btn p" data-act="tpl-add">${ico('plus')}Шаблон из кассы</button>`, `
+  const ts = D.templates.filter(t => t.org === S.org), bar = uBar('tpl', 'шаблон из кассы', ts.length);
+  bar.splice(2, 0, { a: 'tpl-apply-sel', i: 'check', t: 'Применить шаблон к кассам', txt: 'Применить', need: '1' });
+  return ['', `
     <div class="note">${ico('info')}<span>Настройте одну кассу, сохраните её как шаблон и примените к столовой целиком или к выбранным кассам. <b>Номер ФН, срок ФН и IP-адрес не переносятся:</b> они у каждой кассы свои. Кассы получат настройки при ближайшей связи.</span></div>
-    ${ts.length ? `<div class="profs">${ts.map(t => {
-      const ks = D.nodes.filter(k => k.type === 'kassa' && k.tpl === t.id), diff = ks.filter(k => !tplMatch(k, t)).length;
-      const src = t.from && nodeById(t.from);
-      return `<div class="prof"><div class="tplhead"><span class="tpl-ic">${ico('tpl')}</span><div style="flex:1;min-width:0"><h4>${esc(t.name)}</h4><div class="muted sm">${src ? `снят с: ${esc(src.name)}, ${esc(nameOf(src.parent))}` : 'создан вручную'}</div></div></div>
-        <dl class="spec">${eqSummary(t.eq).map(([a, b]) => `<dt>${a}</dt><dd>${esc(b)}</dd>`).join('')}</dl>
-        <div class="muted sm">${ks.length ? `Применён к ${ks.length} ${plural(ks.length, 'кассе', 'кассам', 'кассам')}${diff ? `, <span class="warn-t">${diff} ${plural(diff, 'изменена', 'изменены', 'изменены')} вручную</span>` : ', все совпадают'}` : 'Ещё не применён'}</div>
-        <div style="display:flex;gap:6px;margin-top:auto;flex-wrap:wrap"><button class="btn sm p" data-act="tpl-apply" data-id="${t.id}">${ico('check')}Применить</button><button class="btn sm" data-act="tpl-edit" data-id="${t.id}" aria-label="Изменить шаблон" title="Изменить">${ico('pencil')}</button><button class="btn sm bad" data-act="tpl-del" data-id="${t.id}" aria-label="Удалить шаблон" title="Удалить">${ico('trash')}</button></div></div>`;
-    }).join('')}</div>` : '<div class="card"><div class="empty">Шаблонов пока нет. Настройте кассу и сохраните её как шаблон.</div></div>'}`];
+    ${gridCard('tpls', ts, bar, 'tpl-edit', 'Шаблонов пока нет. Настройте кассу и сохраните её как шаблон.')}`];
 }
 function tplApplyForm() {
   const pre = [];
@@ -1605,7 +1611,7 @@ function pSecurity() {
   const cashiers = [...new Set(all.map(e => e.who))].sort((a, b) => a.localeCompare(b, 'ru'));
   if (S.secWho && !cashiers.includes(S.secWho)) cashiers.unshift(S.secWho);
   const LIM = 200, cr = pick(rows, 'cancel', 'refund'), rm = pick(rows, 'remove'), ds = pick(rows, 'discount');
-  return [tbIcons([{ a: 'sec-export', i: 'excel', t: 'Выгрузить журнал в Excel', c: 'g' }]), `
+  return ['', `
     ${periodBar()}${placeBar()}
     <div class="filters">
       <select class="input sm" data-chg="secType" aria-label="Вид события"><option value="">Все события</option>${Object.entries(SEC_TYPES).map(([k, v]) => `<option value="${k}" ${S.secType === k ? 'selected' : ''}>${v[0]}</option>`).join('')}</select>
@@ -1618,14 +1624,14 @@ function pSecurity() {
       <div class="kpi"><div class="l">Скидки вручную</div><div class="v">${rub(sumOf(ds))}</div><div class="d">${ds.length} шт.</div></div>
     </div>
     <div class="grid2">
-      <div class="card"><h3>По кассирам</h3><div class="bars">${who.map(([w, c]) => `<button class="bar link ${S.secWho === w ? 'on' : ''}" data-act="sec-who" data-id="${esc(w)}" title="Показать только этого кассира"><span class="nm">${esc(w)}</span><span class="t"><i style="width:${c / mxW * 100}%"></i></span><span class="vl num">${c}</span></button>`).join('') || '<div class="empty">Нет событий</div>'}</div></div>
-      <div class="card"><h3>По видам</h3><div class="bars">${types.map(([t, c]) => `<button class="bar link ${S.secType === t ? 'on' : ''}" data-act="sec-type" data-id="${t}" title="Показать только этот вид"><span class="nm">${SEC_TYPES[t][0]}</span><span class="t"><i style="width:${c / mxT * 100}%;background:var(--${SEC_COLOR[SEC_TYPES[t][1]]})"></i></span><span class="vl num">${c}</span></button>`).join('') || '<div class="empty">Нет событий</div>'}</div></div>
+      <div class="card"><h3>По кассирам</h3><div class="bars">${who.map(([w, c]) => `<button class="bar link ${S.secWho === w ? 'on' : ''}" data-act="sec-who" data-id="${esc(w)}" data-tip="Показать только этого кассира"><span class="nm">${esc(w)}</span><span class="t"><i style="width:${c / mxW * 100}%"></i></span><span class="vl num">${c}</span></button>`).join('') || '<div class="empty">Нет событий</div>'}</div></div>
+      <div class="card"><h3>По видам</h3><div class="bars">${types.map(([t, c]) => `<button class="bar link ${S.secType === t ? 'on' : ''}" data-act="sec-type" data-id="${t}" data-tip="Показать только этот вид"><span class="nm">${SEC_TYPES[t][0]}</span><span class="t"><i style="width:${c / mxT * 100}%;background:var(--${SEC_COLOR[SEC_TYPES[t][1]]})"></i></span><span class="vl num">${c}</span></button>`).join('') || '<div class="empty">Нет событий</div>'}</div></div>
     </div>
-    <div class="card flush">${rows.length ? `<table><tr><th>Когда</th><th>Кассир и касса</th><th>Событие</th><th class="r">Чек</th><th class="r">Сумма</th><th class="acts"></th></tr>${rows.slice(0, LIM).map(e => {
+    <div class="card flush"><div class="tbar"><b class="tbh">События</b><span class="sep"></span>${tbIcons([{ a: 'sec-export', i: 'excel', t: 'Выгрузить журнал в Excel', c: 'g' }])}</div>${rows.length ? `<table><tr><th>Когда</th><th>Кассир и касса</th><th>Событие</th><th class="r">Чек</th><th class="r">Сумма</th><th class="acts"></th></tr>${rows.slice(0, LIM).map(e => {
       const k = nodeById(e.kassa), ok = D.secOk[e.id], ty = SEC_TYPES[e.type];
       return `<tr class="${ok ? 'dim' : ''}"><td class="num muted" style="white-space:nowrap">${stamp(e.t)}</td><td><span style="white-space:nowrap">${esc(e.who)}</span><div class="muted sm">${esc(k.name)} · ${esc(nameOf(k.parent))}, ${esc(nameOf(nodeById(k.parent).parent))}</div></td>
         <td><span class="tag ${ty[1]}">${ty[0]}</span>${e.hi && !ok ? ' <span class="tag b">внимание</span>' : ''}<div class="muted sm">${esc(e.text)}</div></td><td class="r num muted" style="white-space:nowrap">${e.chk ? '№ ' + e.chk : '—'}</td><td class="r num" style="white-space:nowrap">${e.sum != null ? `<b>${rub(e.sum)}</b>` : '—'}</td>
-        <td class="acts"><button class="ibtn ${ok ? 'ok' : ''}" data-act="sec-ok" data-id="${e.id}" title="${ok ? 'Снять отметку' : 'Отметить проверенным'}" aria-pressed="${!!ok}">${ico('check')}</button></td></tr>`;
+        <td class="acts"><button class="ibtn ${ok ? 'ok' : ''}" data-act="sec-ok" data-id="${e.id}" data-tip="${ok ? 'Снять отметку' : 'Отметить проверенным'}" aria-pressed="${!!ok}">${ico('check')}</button></td></tr>`;
     }).join('')}</table>${rows.length > LIM ? `<div class="muted" style="padding:8px 14px">Показаны последние ${LIM} из ${rows.length}. Сузьте период или выберите кассира.</div>` : ''}` : `<div class="empty">За этот период событий нет.${S.period === 'today' || S.period === 'yesterday' ? `<div style="margin-top:10px"><button class="btn sm" data-act="period" data-id="week">Показать за 7 дней</button></div>` : ''}</div>`}</div>`];
 }
 const plural = (n, one, few, many) => { const a = n % 10, b = n % 100; return a === 1 && b !== 11 ? one : a >= 2 && a <= 4 && (b < 12 || b > 14) ? few : many; };
@@ -1664,7 +1670,7 @@ function placeBar() {
 function pReports() {
   const sc = scope(), s = salesFor(sc, S.period, selNow()), max = Math.max(1, ...s.rows.map(r => r.sum));
   const pay = [['Карта', s.tot.card, '--m-card'], ['СБП', s.tot.qr, '--m-qr'], ['Наличные', s.tot.cash, '--m-cash']];
-  return [tbIcons([{ a: 'export', i: 'excel', t: 'Выгрузить отчёт в Excel', c: 'g' }]), `
+  return ['', `
     ${periodBar()}${placeBar()}
     <div class="kpis">
       <div class="kpi"><div class="l">Выручка</div><div class="v m">${rub(s.tot.sum)}</div></div>
@@ -1672,7 +1678,7 @@ function pReports() {
       <div class="kpi"><div class="l">Средний чек</div><div class="v">${rub(s.avg)}</div></div>
       <div class="kpi"><div class="l">Касс в отчёте</div><div class="v">${s.kassas}</div></div>
     </div>
-    <div class="card flush"><h3 style="padding:10px 14px 0">${esc(s.levelLabel)}</h3>${s.rows.length ? `<table><tr><th>${s.levelLabel === 'Дни' ? 'День' : 'Название'}</th><th></th><th class="r">Чеков</th><th class="r">Средний чек</th><th class="r">Выручка</th></tr>${s.rows.map(r => `<tr><td>${esc(r.name)}</td><td style="width:26%"><div class="bar" style="grid-template-columns:1fr"><span class="t"><i style="width:${r.sum / max * 100}%"></i></span></div></td><td class="r num">${nm(r.checks)}</td><td class="r num">${rub(r.avg)}</td><td class="r num"><b>${rub(r.sum)}</b></td></tr>`).join('')}</table>` : '<div class="empty">Нет данных</div>'}</div>
+    <div class="card flush"><div class="tbar"><b class="tbh">${esc(s.levelLabel)}</b><span class="sep"></span>${tbIcons([{ a: 'export', i: 'excel', t: 'Выгрузить отчёт в Excel', c: 'g' }])}</div>${s.rows.length ? `<table><tr><th>${s.levelLabel === 'Дни' ? 'День' : 'Название'}</th><th></th><th class="r">Чеков</th><th class="r">Средний чек</th><th class="r">Выручка</th></tr>${s.rows.map(r => `<tr><td>${esc(r.name)}</td><td style="width:26%"><div class="bar" style="grid-template-columns:1fr"><span class="t"><i style="width:${r.sum / max * 100}%"></i></span></div></td><td class="r num">${nm(r.checks)}</td><td class="r num">${rub(r.avg)}</td><td class="r num"><b>${rub(r.sum)}</b></td></tr>`).join('')}</table>` : '<div class="empty">Нет данных</div>'}</div>
     <div class="grid2">
       <div class="card"><h3>Способы оплаты</h3><div class="bars">${pay.map(([l, v, c]) => `<div class="bar"><span>${l}</span><span class="t"><i style="width:${v / Math.max(1, s.tot.sum) * 100}%;background:var(${c})"></i></span><span class="vl num">${nm(v / Math.max(1, s.tot.sum) * 100)}%</span></div>`).join('')}</div></div>
       <div class="card flush"><h3 style="padding:10px 14px 0">Популярные позиции</h3><table><tr><th>Позиция</th><th class="r">Шт.</th><th class="r">Сумма</th></tr>${s.top.map(t => `<tr><td>${esc(t.name)}</td><td class="r num">${nm(t.qty)}</td><td class="r num">${rub(t.sum)}</td></tr>`).join('')}</table></div>
@@ -2077,6 +2083,9 @@ const A = {
     const c = D.combos.find(x => x.id === el.dataset.id);
     openModal({ title: 'Удалить комплекс «' + c.name + '»?', label: 'Удалить', danger: true, body: '<p class="muted">Комплекс пропадёт на всех кассах этого меню. Блюда останутся.</p>', save: () => { D.combos = D.combos.filter(x => x !== c); logAct(`Удалён комплекс «${c.name}»`, S.org, S.org); } });
   },
+  'combo-edit-sel'() { A['combo-edit']({ dataset: { id: selOf('combos')[0] } }); },
+  'combo-del-sel'() { A['combo-del']({ dataset: { id: selOf('combos')[0] } }); },
+  'combo-csv'() { xlsxOut('Комплексы', 'combos', sortRows('combos', combosFor(menuCtx().m.id))); },
   'grp-add'() { $('#grps').insertAdjacentHTML('beforeend', grpRow({ name: '', rule: 'exact', n: 1, cats: [] }, grpN++)); },
   'grp-del'(el) { el.closest('.grp').remove(); },
   /* горячие клавиши */
@@ -2282,10 +2291,14 @@ const A = {
     f.dataset.tpl = t.id;
     toast('Подставлено. Нажмите «Сохранить», чтобы отправить на кассу');
   },
+  'tpl-edit-sel'() { A['tpl-edit']({ dataset: { id: selOf('tpls')[0] } }); },
+  'tpl-del-sel'() { A['tpl-del']({ dataset: { id: selOf('tpls')[0] } }); },
+  'tpl-apply-sel'() { A['tpl-apply']({ dataset: { id: selOf('tpls')[0] } }); },
+  'tpl-csv'() { xlsxOut('Шаблоны касс', 'tpls', sortRows('tpls', D.templates.filter(t => t.org === S.org))); },
   'tpl-edit'(el) {
     const t = tplById(el.dataset.id);
     openModal({ title: 'Шаблон «' + t.name + '»', sheet: true, body: `<div class="field"><label for="f-name">Название</label><input class="input" id="f-name" name="name" required value="${esc(t.name)}"></div>${eqForm(t.eq, false)}
-      <p class="hint" style="margin-top:8px">Правка шаблона сама на кассы не уходит. Чтобы отправить её, нажмите «Применить» на карточке шаблона.</p>`, save: fd => {
+      <p class="hint" style="margin-top:8px">Правка шаблона сама на кассы не уходит. Чтобы отправить её, выберите шаблон в списке и нажмите «Применить».</p>`, save: fd => {
       const name = String(fd.get('name')).trim(); if (!name) { toast('Введите название'); return false; }
       t.name = name; readEq(fd, t.eq, false); logAct(`Изменён шаблон «${name}»`, S.org, S.org);
     } });

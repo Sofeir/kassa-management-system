@@ -79,7 +79,7 @@ svg.i{width:20px;height:20px;flex:none;fill:none;stroke:currentColor;stroke-widt
 .tn{display:flex;align-items:center;gap:10px;padding:11px 12px;border-radius:10px;color:var(--tx-2);font-weight:500;font-size:14px;cursor:pointer;user-select:none}
 .tn.root{color:var(--tx);font-weight:700}
 .tn.on{background:var(--acc-soft);color:var(--acc-tx);box-shadow:inset 0 0 0 1px var(--acc-line);font-weight:600}
-.tn .nm{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.tn .nm{flex:1;min-width:0;overflow-wrap:break-word;line-height:1.3}
 .tn .cnt{color:var(--tx-3);font-size:12px;font-weight:500}
 .tn .fold{width:18px;height:18px;border:0;background:none;padding:0;display:grid;place-items:center;color:var(--tx-3);flex:none}
 .tn .fold svg{width:16px;height:16px;transition:transform .15s}
@@ -137,14 +137,13 @@ td.acts{text-align:right;white-space:nowrap;width:1%}
 .ibtn svg{width:17px;height:17px}
 /* подсказка: один плавающий элемент поверх всего (JS внизу app.js), чтобы её не обрезали и не закрывали соседние блоки */
 #tip{position:fixed;z-index:100000;max-width:320px;padding:7px 12px;border-radius:8px;background:#fff;color:#16181d;border:1px solid rgba(0,0,0,.14);font-size:14px;font-weight:600;line-height:1.3;pointer-events:none;box-shadow:0 6px 18px rgba(0,0,0,.3);white-space:normal}
-}
 /* полоса значков над таблицей: одинаковая во всех справочниках; под значками подсказки */
 .tbar{display:flex;align-items:center;gap:6px;padding:8px 10px;border-bottom:1px solid var(--line);min-height:50px}
 .tb{width:34px;height:34px;padding:0;display:inline-grid;place-items:center;border-radius:8px;border:1px solid var(--line-hi);background:var(--panel);color:var(--tx-2)}
 .tb svg{width:20px;height:20px}
 .tb.big svg{width:27px;height:27px}
 .tb.g{color:#2f9e5b}.tb.r{color:#d9453d}.tb.y{color:#c98a00}
-.tb[disabled]{opacity:.32;cursor:default}
+.tb[disabled],.btn[disabled]{opacity:.32;cursor:default}
 .tbar .sep{width:1px;height:22px;background:var(--line);margin:0 6px}
 .tbar .tb-t{margin-left:auto;padding:0 6px}
 @media (hover:hover){.tb:not([disabled]):hover{background:var(--card-hi);border-color:var(--line-strong)}}
@@ -394,7 +393,7 @@ input[type=checkbox]:disabled{opacity:.45;cursor:not-allowed}
 .crumb .scopebtn{display:inline-flex;align-items:center;gap:6px;margin-right:10px;padding:3px 10px;border-radius:var(--r-pill);border:1px solid var(--line-hi);background:var(--card);color:var(--tx-2);font-size:13px;font-weight:600}
 .crumb .scopebtn svg{width:16px;height:16px}
 .tabbar{display:flex;align-items:center;gap:12px;flex-wrap:wrap;border-bottom:1px solid var(--line);margin-top:-2px}
-.tabs{display:flex;gap:2px;overflow-x:auto;overflow-y:hidden;flex:1;min-width:0;scrollbar-width:none}.tabs::-webkit-scrollbar{display:none}
+.tabs{display:flex;flex-wrap:wrap;gap:2px;flex:1;min-width:0;scrollbar-width:none}.tabs::-webkit-scrollbar{display:none}
 .tab{display:inline-flex;align-items:center;gap:8px;border:0;background:none;padding:11px 14px;color:var(--tx-2);font-weight:600;white-space:nowrap;border-bottom:2px solid transparent;margin-bottom:-1px}
 .tab svg{width:18px;height:18px}
 .tab.on{color:var(--acc-tx);border-bottom-color:var(--acc)}
@@ -958,3 +957,12 @@ svg.fl{transform:scaleX(-1)}
 tr.drop td{background:var(--acc-soft)}
 tr.drop-b td{box-shadow:inset 0 3px 0 var(--acc)}
 tr.drop-a td{box-shadow:inset 0 -3px 0 var(--acc)}
+/* значки не в правом верхнем углу страницы, а у своего списка */
+.lvlb{display:flex;align-items:center;gap:8px;min-height:34px}
+.lvl-tb{display:inline-flex;gap:6px;margin-left:8px;text-transform:none;letter-spacing:0}
+.tbar .tbh{font-size:15px;font-weight:700;color:var(--tx);padding:0 4px}
+.tbar .tbt{height:34px}
+.hk-madd{display:flex;margin-top:12px}
+.grp>.tb.r{display:grid}
+.tb-ph{width:34px;flex:none}
+td.wrap .tag{white-space:normal;border-radius:8px}

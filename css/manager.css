@@ -975,3 +975,5 @@ td:has(>.tl),.tn.tl-row{position:relative}
 .tl.e{top:0;height:50%}
 .tl.h{top:50%;width:13px;border-left:0;border-top:1.5px solid var(--line-2,var(--tx-3))}
 .tl.s{bottom:0}
+/* выбранная строка дерева: линии не заходят на зелёную плашку */
+.tn.tl-row.on .tl.h{width:1.75px}.tn.tl-row.on .tl.s{display:none}

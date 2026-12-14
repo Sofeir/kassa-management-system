@@ -447,7 +447,7 @@ const GRIDS = {
     name: { t: 'Название', def: 1, must: 1, cls: 'wrap', csv: c => c.name, fit: c => txW(c.name, fnt(700, 14)) + (c.archived ? 84 : 0), td: c => `<b>${esc(c.name)}</b>${c.archived ? ' <span class="tag n">в архиве</span>' : ''}` },
     group: { t: 'Категория', def: 1, cls: 'wrap muted', csv: c => (c.group && gById(c.group) ? gPath(c.group) : '') },
     type: { t: 'Тип', def: 1, csv: c => catTypeName(c.type), fit: c => txW(catTypeName(c.type), fnt(600, 12)) + 20, td: c => `<span class="tag ${c.type === 'dish' ? '' : 'n'}">${catTypeName(c.type)}</span>` },
-    price: { t: 'Цена', def: 1, cls: 'r num', csv: c => +c.price || 0, fit: c => Math.max(txW(rub(c.price), fnt(700, 14)), txW('за ' + c.unit, fnt(400, 12.5))), td: c => `<b>${rub(c.price)}</b><div class="muted sm">за ${esc(c.unit)}</div>` },
+    price: { t: 'Цена', def: 1, cls: 'r num', csv: c => catPrice(c, cptCur().id) || 0, fit: c => Math.max(txW(rub(catPrice(c, cptCur().id)), fnt(700, 14)), txW('за ' + c.unit, fnt(400, 12.5))), td: c => `<b>${rub(catPrice(c, cptCur().id))}</b><div class="muted sm">за ${esc(c.unit)}</div>` },
     print: { t: 'Название для печати', cls: 'wrap', csv: c => c.print },
     unit: { t: 'Единица', csv: c => c.unit },
     pack: { t: 'Фасовка', csv: c => (D.packs.find(p => p.id === c.pack) || {}).name || '' },
@@ -507,6 +507,7 @@ function pCatalog() {
 }
 
 /* каталог: слева дерево категорий, справа поиск, фильтры и страницы по 50 позиций */
+const cptCur = () => { const p = ptById(S.cpt); return p && p.org === S.org ? p : ptBase(S.org); };
 function catRows() {
   const q = (S.cq || '').trim().toLowerCase(), ty = S.ctype || '', gp = S.cgrp || '', arch = !!S.carch;
   if (gp && gp !== 'none' && !gById(gp)) S.cgrp = '';
@@ -536,8 +537,8 @@ function cItems() {
   const body = shown.map(c => `<tr class="${rowCls('cat', c.id)}" data-row="${c.id}" data-dbl="cat-edit" data-id="${c.id}" draggable="true">${gridRow('cat', c)}</tr>`).join('');
   const pager = `<div class="pager"><span class="muted">${rows.length ? `Показано ${from + 1}–${from + shown.length} из ${rows.length}` : ''}<span class="seln" data-tbl="cat">${selTxt(selOf('cat').length)}</span></span>${pages > 1 ? `<span class="grow"></span><button class="btn sm" data-act="cpage" data-id="-1" ${S.cpage ? '' : 'disabled'}>${ico('chev', 'back')}Назад</button><span class="muted">${S.cpage + 1} из ${pages}</span><button class="btn sm" data-act="cpage" data-id="1" ${S.cpage < pages - 1 ? '' : 'disabled'}>Дальше${ico('chev', 'fwd')}</button>` : ''}</div>`;
   const main = `<div class="cmain">
-    <div class="cbar">${seg}<div class="acts"><label class="chk"><input type="checkbox" data-chg="carch" ${arch ? 'checked' : ''}><span>Показать архивные</span></label><input class="input" style="width:230px" type="search" placeholder="Код, название или штрихкод" aria-label="Поиск по каталогу" data-chg="cq" value="${esc(S.cq || '')}"></div></div>
-    <div class="card flush">${tbar('cat', (arch ? [{ a: 'cat-restore-sel', i: 'undo', t: 'Вернуть из архива', c: 'g', need: '+' }] : [{ a: 'cat-add', i: 'plus', t: 'Добавить (Ins)', c: 'g big', k: 'ins' }, { a: 'cat-copy', i: 'copy-plus', t: 'Добавить копированием (F9)', c: 'g', need: '1', k: 'copy' }, '|', { a: 'cat-del-sel', i: 'trash', t: 'Удалить или в архив (Del)', c: 'r', need: '+', k: 'del' }]).concat(['|', { a: 'cat-csv', i: 'excel', t: 'Выгрузить список в Excel', c: 'g', dis: !rows.length }]))}${rows.length ? `${gridHead('cat', all, 'cat')}${body}</table>` : `<div class="empty">${all.length ? 'Ничего не найдено.' : arch ? 'В архиве пусто.' : 'Каталог пуст. Добавьте первую позицию.'}</div>`}</div>${pager}</div>`;
+    <div class="cbar">${seg}<div class="acts"><label class="mb-pt" data-tip="Цены каталога показаны по этому виду цен">Вид цен<select class="input" data-chg="cpt" aria-label="Вид цен">${ptsOf(S.org).map(p => `<option value="${p.id}" ${p.id === cptCur().id ? 'selected' : ''}>${esc(p.name)}</option>`).join('')}</select></label><label class="chk"><input type="checkbox" data-chg="carch" ${arch ? 'checked' : ''}><span>Показать архивные</span></label><input class="input" style="width:230px" type="search" placeholder="Код, название или штрихкод" aria-label="Поиск по каталогу" data-chg="cq" value="${esc(S.cq || '')}"></div></div>
+    <div class="card flush">${tbar('cat', (arch ? [{ a: 'cat-restore-sel', i: 'undo', t: 'Вернуть из архива', c: 'g', need: '+' }] : [{ a: 'cat-add', i: 'plus', t: 'Добавить (Ins)', c: 'g big', k: 'ins' }, { a: 'cat-copy', i: 'copy-plus', t: 'Добавить копированием (F9)', c: 'g', need: '1', k: 'copy' }, '|', { a: 'cat-del-sel', i: 'trash', t: 'Удалить или в архив (Del)', c: 'r', need: '+', k: 'del' }, '|', { a: 'cat-resched', i: 'percent', t: 'Переоценить отмеченные позиции по виду цен «' + esc(cptCur().name) + '»', c: 'g', need: '+' }]).concat(['|', { a: 'cat-csv', i: 'excel', t: 'Выгрузить список в Excel', c: 'g', dis: !rows.length }]))}${rows.length ? `${gridHead('cat', all, 'cat')}${body}</table>` : `<div class="empty">${all.length ? 'Ничего не найдено.' : arch ? 'В архиве пусто.' : 'Каталог пуст. Добавьте первую позицию.'}</div>`}</div>${pager}</div>`;
   return ['', `<div class="split gs">${tree}${main}</div>`];
 }
 
@@ -1698,6 +1699,12 @@ const A = {
     pkFilter();
   },
   /* создать на основании: документ переоценки с видом цен меню и его позициями */
+  'cat-resched'() {
+    if (can('docs') !== 'edit') { toast('Нет права на документы'); return; }
+    const ids = selOf('cat'); if (!ids.length) { toast('Отметьте в каталоге позиции, которые нужно переоценить'); return; }
+    S.rsd = rsDraft(cptCur().id, [...ids]);
+    S.rsv = null; S.page = 'docs'; S.dview = 'resched'; render();
+  },
   'menu-resched'() {
     const m = menuCtx().m, pick = D.items.filter(i => i.menu === m.id && selOf('mi').includes(i.id));
     if (can('docs') !== 'edit') { toast('Нет права на документы'); return; }

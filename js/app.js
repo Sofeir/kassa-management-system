@@ -460,7 +460,7 @@ const GRIDS = {
   }, all: () => catRows().rows.map(c => c.id) },
   msecs: { nosort: 1, cols: {
     code: { t: 'Код', must: 1, def: 1, cls: 'r num', csv: r => D.msx[r.id].code, td: r => D.msx[r.id].code },
-    name: { t: 'Название', must: 1, def: 1, csv: r => r.id, fit: r => txW(r.id, fnt(r.d ? 500 : 700, 14)) + r.d * 22 + 56, td: r => `<span class="mstn" style="padding-left:${r.d * 22}px"><button class="fold ${r.k ? '' : 'none'} ${S.msShut?.[r.id] ? 'shut' : ''}" data-act="msfold" data-id="${esc(r.id)}" aria-label="Свернуть или развернуть">${ico('chev')}</button>${ico('folder')}${r.d ? `<span>${esc(r.id)}</span>` : `<b>${esc(r.id)}</b>`}</span>` },
+    name: { t: 'Название', must: 1, def: 1, csv: r => r.id, fit: r => (r.k ? txW(r.id.toUpperCase(), fnt(800, 13.5)) * 1.08 + 46 : txW(r.id, fnt(r.d ? 500 : 700, 14))) + r.d * 22 + 30, td: r => `<span class="mstn" style="padding-left:${r.d * 22}px"><button class="fold ${r.k ? '' : 'none'} ${S.msShut?.[r.id] ? 'shut' : ''}" data-act="msfold" data-id="${esc(r.id)}" aria-label="Свернуть или развернуть">${ico('chev')}</button>${r.k ? `<b class="msg-n">${esc(r.id)}</b><em data-tip="Подгрупп: ${r.k}">${r.k}</em>` : r.d ? `<span>${esc(r.id)}</span>` : `<b>${esc(r.id)}</b>`}</span>` },
   }, all: () => msRows().map(r => r.id) },
   units: { def: { k: 'name', d: 1 }, cols: dictCols('units'), all: () => D.units.slice() },
   vats: { def: { k: 'name', d: 1 }, cols: dictCols('vats'), all: () => D.vats.slice() },
@@ -498,7 +498,7 @@ const GRIDS = {
 };
 /* общая таблица справочника: полоса значков, шапка, строки с выделением и двойным щелчком */
 function gridCard(tbl, rows, bar, dbl, empty) {
-  const body = sortRows(tbl, rows.slice()).map(r => `<tr class="${rowCls(tbl, r.id)}" data-row="${esc(r.id)}" data-dbl="${dbl}" data-id="${esc(r.id)}"${tbl === 'msecs' ? ' draggable="true"' : ''}>${gridRow(tbl, r)}</tr>`).join('');
+  const body = sortRows(tbl, rows.slice()).map(r => `<tr class="${rowCls(tbl, r.id)}${r.k && tbl === 'msecs' ? ' msg' : ''}" data-row="${esc(r.id)}" data-dbl="${dbl}" data-id="${esc(r.id)}"${tbl === 'msecs' ? ' draggable="true"' : ''}>${gridRow(tbl, r)}</tr>`).join('');
   return `<div class="card flush">${tbar(tbl, bar)}${gridHead(tbl, rows, 'dict')}${body}</table>${rows.length ? '' : `<div class="empty">${empty}</div>`}</div>
     <div class="pager"><span class="muted">${rows.length ? `Всего: ${rows.length}` : ''}<span class="seln" data-tbl="${tbl}">${selTxt(selOf(tbl).length)}</span></span></div>`;
 }

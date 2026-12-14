@@ -271,6 +271,8 @@ function seedData() {
 const PRODUCT_GROUPS = { cp1: 'Овощи', cp2: 'Мясо', cp3: 'Бакалея', cp4: 'Алкоголь' };
 function initDict(d) {
   if (!d.units) d.units = ['порция', 'шт', 'г', 'кг', 'мл', 'л'];
+  if (!d.msecs) d.msecs = SECTIONS.slice(); /* группы меню: общий справочник предприятия */
+  (d.items || []).forEach(i => { if (i.section && !d.msecs.includes(i.section)) d.msecs.push(i.section); });
   if (!d.vats) d.vats = ['Без НДС', '0%', '10%', '20%'];
   if (!d.ptypes) d.ptypes = d.orgs.map((o, i) => ({ id: 'pt' + (i + 1), org: o.id, name: 'Розничная', note: 'Цена из карточки каталога', base: true }));
   d.cat.forEach(c => { // у позиции могла быть единица или НДС, которых нет в списке
@@ -435,7 +437,7 @@ function menusHere(id) {
 }
 function menuRows(menuId) {
   return D.items.filter(i => i.menu === menuId).map(item => ({ item, price: itemPrice(item) }))
-    .sort((a, b) => SECTIONS.indexOf(a.item.section) - SECTIONS.indexOf(b.item.section) || itemName(a.item).localeCompare(itemName(b.item), 'ru'));
+    .sort((a, b) => D.msecs.indexOf(a.item.section) - D.msecs.indexOf(b.item.section) || itemName(a.item).localeCompare(itemName(b.item), 'ru'));
 }
 /* позиции «в продаже»: выключенные (off) остаются в меню, но на кассу и горячие клавиши не идут */
 const activeRows = menuId => menuRows(menuId).filter(r => !r.item.off);

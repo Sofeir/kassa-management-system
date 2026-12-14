@@ -841,7 +841,6 @@ table.dict td{padding:16px 20px}
 @media (hover:hover){.mt:hover:not(.on){background:var(--card-hi)}}
 tr.off td:not(.tg):not(.acts){opacity:.5}
 th.tg,td.tg{text-align:center;width:96px}
-tr.sect .sadd{float:right;margin:-8px -12px -8px 0}
 
 /* окно «Добавить позицию»: уровни групп и раздел меню */
 .pks{padding-left:calc(12px + var(--d,0) * 16px)}

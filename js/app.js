@@ -1022,7 +1022,7 @@ function mDay(m) {
   const body = rows.map(r => {
     const it = r.item;
     let h = '';
-    if (it.section !== sect) { const first = !sect; sect = it.section; const n = rows.filter(x => x.item.section === sect).length; h = `${first ? '' : '<tr class="gap"><td colspan="3"></td></tr>'}<tr class="sect"><td colspan="3"><span>${esc(sect)}</span><em>${n}</em><button type="button" class="tb g sadd" data-act="item-add" data-s="${esc(sect)}" data-tip="Добавить в «${esc(sect)}»" aria-label="Добавить в «${esc(sect)}»">${ico('plus')}</button></td></tr>`; }
+    if (it.section !== sect) { const first = !sect; sect = it.section; const n = rows.filter(x => x.item.section === sect).length; h = `${first ? '' : '<tr class="gap"><td colspan="3"></td></tr>'}<tr class="sect"><td colspan="3"><span>${esc(sect)}</span><em>${n}</em></td></tr>`; }
     const c = catById(it.cat) || { unit: '' }, mult = it.coef !== 1 ? ` <span class="muted sm">× ${it.coef.toLocaleString('ru-RU')} ${esc(c.unit)}</span>` : '';
     return h + `<tr class="in${it.off ? ' off' : ''}${rowCls('mi', it.id)}" data-row="${it.id}" data-dbl="item-edit" data-id="${it.id}"><td>${esc(itemName(it))}${mult}${it.off ? ' <span class="tag n">не продаётся</span>' : ''}</td><td class="r num"><b>${rub(r.price)}</b></td>
       <td class="tg"><button class="ck ${it.off ? '' : 'on'}" role="checkbox" aria-checked="${!it.off}" aria-label="В продаже: ${esc(itemName(it))}" data-tip="${it.off ? 'Вернуть в продажу' : 'Снять с продажи'}" data-act="item-toggle" data-id="${it.id}"><i>${ico('check')}</i></button></td></tr>`;
@@ -1857,7 +1857,7 @@ const A = {
   },
   'item-add'(el) {
     const m = menuCtx().m, have = new Set(D.items.filter(i => i.menu === m.id).map(i => i.cat));
-    const list = D.cat.filter(c => c.org === S.org && !c.archived).sort(byName), pre = el.dataset.s || S.msec || '';
+    const list = D.cat.filter(c => c.org === S.org && !c.archived).sort(byName), pre = D.items.find(i => i.id === (curOf('mi') || selOf('mi')[0]))?.section || S.msec || ''; // раздел строки, на которой стоим
     if (!list.length) { toast('Сначала добавьте позиции в каталог'); return; }
     openModal({ title: 'Добавить в меню «' + m.name + '» из каталога', sheet: true, label: 'Добавить', body: menuPickBody(list, pre, have, menuPt(m).id), save: fd => {
       const ids = fd.getAll('d').filter(id => !have.has(id)), forced = String(fd.get('sec'));

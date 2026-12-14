@@ -201,6 +201,8 @@ th.drag{opacity:.45}
 .card.flush table.mi{min-width:0}
 table.mi td:first-child{white-space:normal}
 table.mi th.tg{width:128px;white-space:nowrap}
+/* узкий экран (1024) с деревом организаций: заголовок «В продаже» в две строки, иначе таблица шире карточки */
+@media (max-width:1180px){table.mi th.tg{width:88px;white-space:normal}table.mi th,table.mi td{padding-right:12px}table.mi .tg{padding-left:12px}}
 .ctree .tbar{position:sticky;top:-10px;margin:-10px -10px 8px;background:var(--card);z-index:2;border-radius:var(--r-lg) var(--r-lg) 0 0}
 /* значок «?» рядом с заголовком: открывает справку по странице */
 .ttlrow{display:flex;align-items:center;gap:2px}
@@ -967,9 +969,9 @@ td.wrap .tag{white-space:normal;border-radius:8px;margin:3px 6px 3px 0}
 .mstn .fold.none{visibility:hidden}
 .mstn>span{font-weight:500}
 /* линии дерева групп меню */
-td:has(>.tl){position:relative}
+td:has(>.tl),.tn.tl-row{position:relative}
 .tl{position:absolute;width:0;border-left:1.5px solid var(--line-2,var(--tx-3));opacity:.7;pointer-events:none}
 .tl.v{top:0;bottom:0}
 .tl.e{top:0;height:50%}
 .tl.h{top:50%;width:13px;border-left:0;border-top:1.5px solid var(--line-2,var(--tx-3))}
-.tl.s{top:calc(50% + 11px);bottom:0}
+.tl.s{bottom:0}

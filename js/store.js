@@ -390,7 +390,10 @@ const ptById = id => D.ptypes.find(p => p.id === id);
 const ptRound = (v, p) => { const st = (p && p.round) || 0.01, k = v / st; return Math.round((p && p.rmode === 'up' ? Math.ceil(k - 1e-9) : Math.round(k)) * st * 100) / 100; };
 const ptRoundTxt = p => `до ${((p && p.round) || 0.01).toLocaleString('ru-RU')} ₽, ${p && p.rmode === 'up' ? 'вверх' : 'арифм.'}`;
 const menuPt = m => (m && ptById(m.pt)) || ptBase(m ? m.org : S.org);
-const catPrice = (c, pt) => { const v = c && pt && c.prices ? c.prices[pt] : null; return v != null && v !== '' ? v : c ? c.price : 0; };
+const catPrice = (c, pt) => { const v = c && pt && c.prices ? c.prices[pt] : null; return v != null && v !== '' ? v : c ? ptRound(c.price, ptById(pt)) : 0; };
+/* у вида цен ещё нет своих цен (не было переоценки) — показываем цены основного вида с его округлением */
+const ptNoOwn = p => !!p && !p.base && !D.cat.some(c => c.org === p.org && c.prices && c.prices[p.id] != null);
+const ptNoOwnTag = p => ptNoOwn(p) ? `<span class="tag n" data-tip="Своих цен у вида пока нет: показаны цены вида «${esc((ptBase(p.org) || {}).name || '')}». Задайте цены переоценкой">как «${esc((ptBase(p.org) || {}).name || '')}»</span>` : '';
 /* цена позиции меню = цена вида цен меню × коэффициент; своей цены у позиции меню нет (старое it.price не читаем) */
 const itemPrice = it => Math.round(catPrice(catById(it.cat), (menuPt(D.menus.find(m => m.id === it.menu)) || {}).id) * (it.coef || 1) * 100) / 100;
 

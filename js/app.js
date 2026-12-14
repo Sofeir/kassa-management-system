@@ -171,7 +171,7 @@ const tabbar = (tabs, cur, key, acts = '') => `<div class="tabbar"><div class="t
 /* Большой блок «Управление кассами»: место сверху, вкладки под ним, каждая вкладка отдаёт [кнопки, содержимое] */
 function pCompany() {
   const sc = scope();
-  const [acts, body] = ({ structure: cStructure, kassas: cKassas, menu: pMenu, msecs: () => cDict('msecs'), ads: cAds, tpls: pTemplates }[S.ctab] || cStructure)();
+  const [acts, body] = ({ structure: cStructure, kassas: cKassas, menu: pMenu, msecs: cMsecs, ads: cAds, tpls: pTemplates }[S.ctab] || cStructure)();
   return withTree(pane(head(nameOf(sc), acts, sc, TYPE_LABEL[typeOf(sc)]) + tabbar(CTABS, S.ctab, 'ctab') + body));
 }
 /* Большой блок «Отчёты и безопасность»: продажи, журнал безопасности, журнал изменений */
@@ -320,6 +320,7 @@ const curOf = tbl => (S.sel && S.sel.tbl === tbl ? S.sel.cur : null);
 const rowCls = (tbl, id) => (selOf(tbl).includes(id) ? ' sel' : '') + (curOf(tbl) === id ? ' cur' : '');
 const needOk = (need, n) => !need || (need === '1' ? n === 1 : n > 0);
 const tbar = (tbl, items) => `<div class="tbar" data-tbl="${tbl}">${items.map(it => it === '|' ? '<span class="sep"></span>' : `<button type="button" class="tb ${it.c || ''}" data-act="${it.a}" ${it.id != null ? `data-id="${esc(it.id)}"` : ''} ${it.k ? `data-k="${it.k}"` : ''} data-need="${it.need || ''}" data-tip="${it.t}" aria-label="${it.t}" ${needOk(it.need, selOf(tbl).length) && !it.dis ? '' : 'disabled'}>${ico(it.i)}</button>`).join('')}${GRIDS[tbl] ? `<span class="sep"></span><button type="button" class="tb" data-act="cols" data-tbl="${tbl}" data-tip="Настроить список" aria-label="Настроить список">${ico('cols')}</button>` : ''}</div>`; /* настройка — всего списка, а не первой колонки */
+const tbIcons = items => items.filter(Boolean).map(it => `<button type="button" class="tb ${it.c || ''}" data-act="${it.a}" ${it.id != null ? `data-id="${esc(it.id)}"` : ''} data-tip="${it.t}" aria-label="${it.t}">${ico(it.i)}</button>`).join('');
 function selSet(tbl, ids, anchor, cur) {
   S.sel = { tbl, ids, anchor, cur };
   const t = document.querySelector(`table[data-tbl="${tbl}"]`);
@@ -455,7 +456,10 @@ const GRIDS = {
     bc: { t: 'Штрихкоды', cls: 'wrap', csv: c => c.barcodes.join(', '), fit: c => c.barcodes.reduce((s, b) => s + txW(b, fnt(400, 12)) + 20, 0), td: c => c.barcodes.map(b => `<span class="bc">${esc(b)}</span>`).join('') },
     used: { t: 'В меню', cls: 'r num', csv: c => catUsed(c.id), td: c => catUsed(c.id) || '' },
   }, all: () => catRows().rows.map(c => c.id) },
-  msecs: { def: { k: 'ord', d: 1 }, cols: { ord: { t: '№', must: 1, def: 1, cls: 'r num', csv: r => D.msecs.indexOf(r.id) + 1, td: r => D.msecs.indexOf(r.id) + 1 }, ...dictCols('msecs') }, all: () => D.msecs.slice() },
+  msecs: { nosort: 1, cols: {
+    code: { t: 'Код', must: 1, def: 1, cls: 'r num', csv: r => D.msx[r.id].code, td: r => D.msx[r.id].code },
+    name: { t: 'Название', must: 1, def: 1, cls: 'wrap', csv: r => r.id, fit: r => txW(r.id, fnt(700, 14)) + r.d * 24, td: r => `<b style="margin-left:${r.d * 24}px">${esc(r.id)}</b>` },
+  }, all: () => msWalk().map(([n]) => n) },
   units: { def: { k: 'name', d: 1 }, cols: dictCols('units'), all: () => D.units.slice() },
   vats: { def: { k: 'name', d: 1 }, cols: dictCols('vats'), all: () => D.vats.slice() },
   packs: { def: { k: 'name', d: 1 }, cols: {
@@ -465,6 +469,7 @@ const GRIDS = {
     use: { t: 'Позиций', def: 1, cls: 'r num', csv: p => packUse(p.id), td: p => packUse(p.id) || '' },
   }, all: () => packRows().map(p => p.id) },
   groups: { nosort: 1, cols: {
+    code: { t: 'Код', def: 1, cls: 'r num', csv: g => gById(g.id).code || '', td: g => gById(g.id).code || '' },
     name: { t: 'Категория', must: 1, def: 1, cls: 'wrap', csv: g => gPath(g.id), fit: g => txW(g.name, fnt(700, 14)) + g.d * 24, td: g => `<b style="margin-left:${g.d * 24}px">${esc(g.name)}</b>` },
     kids: { t: 'Вложенных', def: 1, cls: 'r num', csv: g => gKids(g.id).length, td: g => gKids(g.id).length || '' },
     use: { t: 'Позиций', def: 1, cls: 'r num', csv: g => g.n, td: g => g.n || '' },
@@ -491,7 +496,7 @@ const GRIDS = {
 };
 /* общая таблица справочника: полоса значков, шапка, строки с выделением и двойным щелчком */
 function gridCard(tbl, rows, bar, dbl, empty) {
-  const body = sortRows(tbl, rows.slice()).map(r => `<tr class="${rowCls(tbl, r.id)}" data-row="${esc(r.id)}" data-dbl="${dbl}" data-id="${esc(r.id)}">${gridRow(tbl, r)}</tr>`).join('');
+  const body = sortRows(tbl, rows.slice()).map(r => `<tr class="${rowCls(tbl, r.id)}" data-row="${esc(r.id)}" data-dbl="${dbl}" data-id="${esc(r.id)}"${tbl === 'msecs' ? ' draggable="true"' : ''}>${gridRow(tbl, r)}</tr>`).join('');
   return `<div class="card flush">${tbar(tbl, bar)}${gridHead(tbl, rows, 'dict')}${body}</table>${rows.length ? '' : `<div class="empty">${empty}</div>`}</div>
     <div class="pager"><span class="muted">${rows.length ? `Всего: ${rows.length}` : ''}<span class="seln" data-tbl="${tbl}">${selTxt(selOf(tbl).length)}</span></span></div>`;
 }
@@ -652,7 +657,7 @@ function saveCat(fd, c) {
 /* единицы измерения и ставки НДС: редактируемые списки */
 const DICT = {
   units: { f: 'unit', addT: 'Новая единица измерения', editT: 'Единица измерения', note: 'Единицы, в которых ведётся каталог: порция, штука, килограмм, литр. Новое название сразу меняется у всех позиций и фасовок.' },
-  msecs: { f: 'section', src: 'items', addT: 'Новая группа меню', editT: 'Группа меню', note: 'Группы меню общие для всего предприятия: из них позиции в меню выбирают свою группу, по ним собираются разделы горячих клавиш. Новое название сразу меняется у всех позиций меню.' },
+  msecs: { f: 'section', src: 'items', addT: 'Новая группа меню', editT: 'Группа меню', note: 'Группы меню общие для всего предприятия и могут быть вложенными. Из них позиции в меню выбирают свою группу, по ним собираются разделы горячих клавиш. Новое название сразу меняется у всех позиций меню. Порядок меняйте стрелками или перетаскиванием строк.' },
   vats: { f: 'vat', addT: 'Новая ставка НДС', editT: 'Ставка НДС', note: 'Ставки, из которых выбирается НДС позиции. Новое название сразу меняется у всех позиций.' },
 };
 const dRows = k => D[DICT[k].src || 'cat'];
@@ -665,10 +670,69 @@ function dictCols(k) {
   };
 }
 const stdBar = (pre, n, copy) => [{ a: pre + '-add', i: 'plus', t: 'Добавить (Ins)', c: 'g big', k: 'ins' }, ...(copy ? [{ a: pre + '-copy', i: 'copy-plus', t: 'Добавить копированием (F9)', c: 'g', need: '1', k: 'copy' }] : []), '|', { a: pre + '-del-sel', i: 'trash', t: 'Удалить (Del)', c: 'r', need: '+', k: 'del' }, '|', xlsBtn(pre + '-csv', n)];
-const msBar = n => { const s = selOf('msecs'), i = s.length === 1 ? D.msecs.indexOf(s[0]) : -1; return [...stdBar('dict', n).slice(0, 2), { a: 'dict-edit-sel', i: 'pencil', t: 'Изменить', c: 'y', need: '1' }, '|', { a: 'dict-mv', i: 'arrow-up', t: 'Выше', c: 'b', id: -1, need: '1', dis: i < 1 }, { a: 'dict-mv', i: 'arrow-down', t: 'Ниже', c: 'b', id: 1, need: '1', dis: i < 0 || i === D.msecs.length - 1 }, ...stdBar('dict', n).slice(2)]; };
 function cDict(k) {
   const rows = D[k].map(n => ({ id: n }));
-  return ['', `<div class="note">${ico('info')}<span>${DICT[k].note}</span></div>` + gridCard(k, rows, k === 'msecs' ? msBar(rows.length) : stdBar('dict', rows.length), 'dict-edit', 'Список пуст.')];
+  return ['', `<div class="note">${ico('info')}<span>${DICT[k].note}</span></div>` + gridCard(k, rows, stdBar('dict', rows.length), 'dict-edit', 'Список пуст.')];
+}
+
+/* группы меню: дерево любой вложенности. D.msecs — названия в порядке обхода дерева (по ним сортируется меню), D.msx[название] = {parent, code} */
+const msKids = p => D.msecs.filter(n => D.msx[n].parent === p);
+const msWalk = (p = '', d = 0) => msKids(p).flatMap(n => [[n, d], ...msWalk(n, d + 1)]);
+const msSub = n => [n, ...msKids(n).flatMap(msSub)];
+const msNextCode = () => D.msecs.reduce((m, n) => Math.max(m, +D.msx[n].code || 0), 299999) + 1;
+const msSync = () => { D.msecs = msWalk().map(([n]) => n); };
+const msRows = () => msWalk().map(([n, d]) => ({ id: n, d }));
+function cMsecs() {
+  const rows = msRows(), one = selOf('msecs').length === 1 && selOf('msecs')[0], sib = one ? msKids(D.msx[one].parent) : [], gi = sib.indexOf(one);
+  return ['', `<div class="note">${ico('info')}<span>${DICT.msecs.note}</span></div>` + gridCard('msecs', rows, [{ a: 'ms-add', i: 'folder-plus', t: 'Добавить группу или подгруппу (Ins)', c: 'g big', k: 'ins' }, { a: 'ms-edit-sel', i: 'pencil', t: 'Изменить', c: 'y', need: '1' }, '|', { a: 'ms-del-sel', i: 'trash', t: 'Удалить (Del)', c: 'r', need: '+', k: 'del' }, '|',
+    { a: 'ms-mv', i: 'arrow-up', t: 'Выше', c: 'b', id: -1, need: '1', dis: gi < 1 }, { a: 'ms-mv', i: 'arrow-down', t: 'Ниже', c: 'b', id: 1, need: '1', dis: !one || gi === sib.length - 1 }, '|', xlsBtn('ms-csv', rows.length)], 'ms-edit', 'Групп пока нет.')];
+}
+const msSel = (cur, skip) => `<select class="input" id="f-parent" name="parent"><option value="">Верхний уровень</option>${msWalk().filter(([n]) => !skip.includes(n)).map(([n, d]) => `<option value="${esc(n)}" ${n === cur ? 'selected' : ''}>${'— '.repeat(d)}${esc(n)}</option>`).join('')}</select>`;
+const msForm = (n, parent) => `<div class="field"><label for="f-gcode">Код группы</label><input class="input" id="f-gcode" name="code" inputmode="numeric" value="${n ? D.msx[n].code : msNextCode()}"></div>
+  <div class="field"><label for="f-name">Название</label><input class="input" id="f-name" name="name" placeholder="Например: Первые блюда" value="${esc(n || '')}"></div>
+  <div class="field"><label for="f-parent">Внутри</label>${msSel(parent, n ? msSub(n) : [])}</div>`;
+const msOpen = (title, parent) => openModal({ title, body: msForm('', parent), save: fd => saveMs(fd, null) });
+const msEdit = n => { if (D.msx[n]) openModal({ title: n, body: msForm(n, D.msx[n].parent), save: fd => saveMs(fd, n) }); };
+function saveMs(fd, old) {
+  const name = String(fd.get('name')).trim(), parent = fd.get('parent') || '', craw = String(fd.get('code') ?? '').trim(), code = craw === '' ? (old ? D.msx[old].code : msNextCode()) : +craw;
+  if (!name) { toast('Введите название'); return false; }
+  if (!(Number.isInteger(code) && code > 0)) { toast('Код группы — целое число больше нуля'); return false; }
+  if (D.msecs.some(x => x !== old && D.msx[x].code === code)) { toast('Код ' + code + ' уже занят другой группой'); return false; }
+  if (D.msecs.some(x => x !== old && x.toLowerCase() === name.toLowerCase())) { toast('Такая группа меню уже есть'); return false; }
+  if (!old) { D.msecs.push(name); D.msx[name] = { parent, code }; msSync(); logAct(`Новая группа меню: «${name}»`, S.org, S.org); return; }
+  const m = D.msx[old], moved = m.parent !== parent;
+  if (name !== old) {
+    D.msecs[D.msecs.indexOf(old)] = name; D.msx[name] = m; delete D.msx[old];
+    D.msecs.forEach(x => { if (D.msx[x].parent === old) D.msx[x].parent = name; }); D.items.forEach(i => { if (i.section === old) i.section = name; }); S.sel = null;
+  }
+  Object.assign(m, { parent, code });
+  if (moved) { D.msecs.splice(D.msecs.indexOf(name), 1); D.msecs.push(name); }
+  msSync(); logAct(`Группа меню: «${old}»${name !== old ? ` → «${name}»` : ' изменена'}`, S.org, S.org);
+}
+/* удалить группы: позиции меню переходят в выбранную, вложенные группы поднимаются на уровень выше */
+function msDel(names) {
+  if (!names.length) return;
+  const dead = new Set(names), rest = D.msecs.filter(n => !dead.has(n)); if (!rest.length) { toast('Должна остаться хотя бы одна группа'); return; }
+  const used = names.reduce((a, n) => a + dictUse('msecs', n), 0), kids = rest.filter(n => dead.has(D.msx[n].parent)), one = names.length === 1 ? names[0] : null;
+  const up = n => { let p = D.msx[n].parent; while (dead.has(p)) p = D.msx[p].parent; return p; };
+  const what = n => { const c = dictUse('msecs', n), k = msKids(n).length; return [c && `позиций: ${c}`, k && `вложенных: ${k}`].filter(Boolean).join(', ') || 'пустая'; };
+  const kidsTxt = kids.length ? ` Вложенные группы (${kids.length}) поднимутся на уровень выше.` : '';
+  delAsk(one ? `Удалить группу «${one}»?` : `Удалить групп: ${names.length}?`, delList(names.map(n => `<b>${esc(n)}</b><span class="muted"> · ${what(n)}</span>`), one && (used || kids.length ? `В ней ${what(one)}.` : 'Группа пустая.'))
+    + (used ? `<div class="field" style="margin-top:12px"><label for="f-to">Куда перенести позиции меню</label><select class="input" id="f-to">${msWalk().filter(([n]) => !dead.has(n)).map(([n, d]) => `<option value="${esc(n)}">${'— '.repeat(d)}${esc(n)}</option>`).join('')}</select></div>` : ''),
+    used ? delOpt('move', 'folder', 'Перенести позиции и удалить', `${used} ${plural(used, 'позиция перейдёт', 'позиции перейдут', 'позиций перейдут')} в выбранную группу.${kidsTxt} Отменить нельзя.`, 1)
+      : kids.length ? delOpt('up', 'trash', 'Поднять вложенные и удалить', `Вложенные группы (${kids.length}) поднимутся на уровень выше. Отменить нельзя.`, 1) : delOpt('del', 'trash', 'Удалить', 'Группа пустая. Отменить нельзя.', 1),
+    () => {
+      const to = ($('#f-to') || {}).value; if (to) D.items.forEach(i => { if (dead.has(i.section)) i.section = to; });
+      kids.forEach(n => { D.msx[n].parent = up(n); }); names.forEach(n => delete D.msx[n]); D.msecs = rest; msSync();
+      logAct(`Удалены группы меню: ${names.map(n => '«' + n + '»').join(', ')}`, S.org, S.org); delDone('msecs', `Удалено групп: ${names.length}`);
+    });
+}
+/* перетащили строку: «в» — подгруппа цели, «до»/«после» — рядом с целью */
+function moveMs(n, t, z) {
+  if (!D.msx[n] || !D.msx[t] || msSub(n).includes(t)) return;
+  const x = D.msx[n]; D.msecs.splice(D.msecs.indexOf(n), 1);
+  if (z === 'in') { x.parent = t; D.msecs.push(n); } else { x.parent = D.msx[t].parent; D.msecs.splice(D.msecs.indexOf(t) + (z === 'a' ? 1 : 0), 0, n); }
+  msSync(); logAct(`Группа меню «${n}» перемещена`, S.org, S.org); save(); render();
 }
 function dictSet(k, old, v) {
   if (k === 'vats') {
@@ -839,7 +903,7 @@ function cStructure() {
   if (t === 'kassa') return ['', kassaView(n)];
   const kids = children(id), ch = CHILD_OF[t], ks = kassasUnder(id);
   const on = ks.filter(k => statusOf(k) === 'online').length, fnW = ks.filter(k => fnDays(k) <= 30).length;
-  const acts = `${ch ? `<button class="btn p" data-act="add" data-id="${id}">${ico('plus')}${ch[1]}</button>` : ''}<button class="btn" data-act="rename" data-id="${id}">${ico('pencil')}Переименовать</button>${t !== 'org' ? `<button class="btn bad" data-act="del" data-id="${id}">${ico('trash')}Удалить</button>` : ''}`;
+  const acts = tbIcons([ch && { a: 'add', i: 'plus', t: 'Добавить: ' + ch[1].toLowerCase(), c: 'g big', id }, { a: 'rename', i: 'pencil', t: 'Переименовать', c: 'y', id }, t !== 'org' && { a: 'del', i: 'trash', t: 'Удалить', c: 'r', id }]);
   return [acts, `<div class="kpis k3">
       <div class="kpi"><div class="l">Касс</div><div class="v">${ks.length}</div><div class="d">${esc(nameOf(id))}</div></div>
       <div class="kpi"><div class="l">На связи</div><div class="v">${on} из ${ks.length}</div><div class="d">${ks.length - on ? ks.length - on + ' давно не выходили' : 'все на связи'}</div></div>
@@ -1256,6 +1320,7 @@ document.addEventListener('dragstart', e => {
   const el = e.target.closest && e.target.closest('tr[data-row][draggable], .ctree .tn[draggable], #colist li, table.grid th[data-k]'); if (!el || HK_DRAG) return;
   if (el.matches('tr')) {
     const tbl = el.closest('table').dataset.tbl, id = el.dataset.row;
+    if (tbl === 'msecs') { DRAG = { kind: 'ms', id }; el.classList.add('drag'); e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', 'ms'); return; }
     if (!selOf(tbl).includes(id)) rowPick(el, {});
     DRAG = { kind: 'rows', ids: selOf(tbl).slice() };
     document.querySelectorAll(`table[data-tbl="${tbl}"] tr.sel`).forEach(r => r.classList.add('drag'));
@@ -1275,6 +1340,10 @@ document.addEventListener('dragover', e => {
     const t = e.target.closest(`table[data-tbl="${DRAG.tbl}"] th[data-k]`); if (!t) return;
     e.preventDefault(); dragClear(); const r = t.getBoundingClientRect(); t.classList.add(e.clientX < r.left + r.width / 2 ? 'drop-b' : 'drop-a'); return;
   }
+  if (DRAG.kind === 'ms') { /* группа меню над строкой: сверху — перед ней, снизу — после, в середине — внутрь */
+    const r = e.target.closest('table[data-tbl="msecs"] tr[data-row]'); if (!r || msSub(DRAG.id).includes(r.dataset.row)) return;
+    e.preventDefault(); dragClear(); const z = dropZone(e, r); r.classList.add(z === 'in' ? 'drop' : 'drop-' + z); return;
+  }
   const t = DRAG.kind === 'col' ? e.target.closest('#colist li') : e.target.closest('.ctree .tn'); if (!t) return;
   if (DRAG.kind === 'grp' && (!t.dataset.id || t.dataset.id === 'none' || gSub(DRAG.id).includes(t.dataset.id))) return;
   if (DRAG.kind === 'rows' && t.dataset.id === '') return;
@@ -1291,6 +1360,12 @@ document.addEventListener('drop', e => {
     const o = colOrder(d.tbl, GRIDS[d.tbl].cols).filter(k => k !== d.k); o.splice(o.indexOf(t.dataset.k) + z, 0, d.k);
     (S.cols = S.cols || {})[d.tbl] = { ...(S.cols[d.tbl] || {}), order: o };
     S.rzEnd = Date.now(); saveUI(); render(); return;
+  }
+  if (DRAG.kind === 'ms') {
+    const d = DRAG, t = e.target.closest('table[data-tbl="msecs"] tr[data-row]'), z = t && (t.classList.contains('drop-b') ? 'b' : t.classList.contains('drop-a') ? 'a' : t.classList.contains('drop') ? 'in' : ''); DRAG = null; dragClear();
+    if (!t || !z) return; e.preventDefault();
+    if (RO()) { toast('Только просмотр: правка этого раздела вам не разрешена'); return; }
+    moveMs(d.id, t.dataset.row, z); return;
   }
   const d = DRAG, t = d.kind === 'col' ? e.target.closest('#colist li') : e.target.closest('.ctree .tn'), z = t && (t.classList.contains('drop-b') ? 'b' : t.classList.contains('drop-a') ? 'a' : 'in');
   const ok = t && t.matches('.drop,.drop-b,.drop-a'); DRAG = null; dragClear(); if (!ok) return;
@@ -1348,45 +1423,59 @@ function hkShift(el, dir) {
 }
 
 /* ---------- Пользователи и профили ---------- */
+const uProf = u => D.profiles.find(p => p.id === u.profile), uAcc = u => (u.access.length ? u.access.map(nameOf).join(', ') : 'нет допуска');
+const uList = () => D.users.filter(u => u.org === S.org), pList = () => D.profiles.filter(p => p.org === S.org);
+const rTags = r => SECS.filter(([id]) => r.admin || r.perms[id] !== 'none' && r.perms[id]).map(([id, l]) => `<span class="tag ${r.admin || r.perms[id] === 'edit' ? 'n' : 'i'}">${l} · ${r.admin || r.perms[id] === 'edit' ? 'правка' : 'просмотр'}</span>`).join('') || '<span class="muted">Ничего не видит</span>';
+const rTxt = r => SECS.filter(([id]) => r.admin || r.perms[id] !== 'none' && r.perms[id]).map(([id, l]) => `${l}: ${r.admin || r.perms[id] === 'edit' ? 'правка' : 'просмотр'}`).join(', ');
+const roleScope = r => r.admin ? 'Всё' : r.nodes.length ? r.nodes.map(nameOf).join(', ') : 'Вся компания';
+const staffN = r => D.staff.filter(x => x.role === r.id).length;
+const roleOf = x => D.roles.find(r => r.id === x.role);
+Object.assign(GRIDS, {
+  users: { cols: {
+    name: { t: 'Пользователь', must: 1, def: 1, csv: u => u.name, td: u => `<b>${esc(u.name)}</b>` },
+    profile: { t: 'Профиль', def: 1, csv: u => (uProf(u) || {}).name || '', td: u => (uProf(u) ? `<span class="tag i">${esc(uProf(u).name)}</span>` : '—') },
+    access: { t: 'Допуск', def: 1, cls: 'wrap muted', csv: uAcc },
+    pin: { t: 'PIN', def: 1, cls: 'muted', td: () => '••••' },
+  }, all: () => uList().map(u => u.id) },
+  profiles: { cols: {
+    name: { t: 'Профиль', must: 1, def: 1, csv: p => p.name, td: p => `<b>${esc(p.name)}</b>` },
+    n: { t: 'Прав', def: 1, cls: 'r num', csv: p => p.rights.length, td: p => `${p.rights.length} из ${RIGHTS.length}` },
+    users: { t: 'Пользователей', def: 1, cls: 'r num', csv: p => D.users.filter(u => u.profile === p.id).length },
+    rights: { t: 'Права', def: 1, cls: 'wrap', csv: p => RIGHTS.filter(r => p.rights.includes(r[0])).map(r => r[1]).join(', '), td: p => RIGHTS.filter(r => p.rights.includes(r[0])).map(r => `<span class="tag n">${r[1]}</span>`).join(' ') },
+  }, all: () => pList().map(p => p.id) },
+  roles: { cols: {
+    name: { t: 'Роль', must: 1, def: 1, csv: r => r.name, td: r => `<b>${esc(r.name)}</b>` },
+    scope: { t: 'Видит', def: 1, cls: 'wrap', csv: roleScope },
+    staff: { t: 'Сотрудников', def: 1, cls: 'r num', csv: staffN },
+    perms: { t: 'Разделы', def: 1, cls: 'wrap', csv: rTxt, td: rTags },
+  }, all: () => D.roles.map(r => r.id) },
+  staff: { cols: {
+    name: { t: 'Сотрудник', must: 1, def: 1, csv: x => x.name, td: x => `<b>${esc(x.name)}</b>${x.id === staffNow().id ? ' <span class="tag n">сейчас вы</span>' : ''}` },
+    role: { t: 'Роль', def: 1, csv: x => (roleOf(x) || {}).name || '', td: x => (roleOf(x) ? `<span class="tag i">${esc(roleOf(x).name)}</span>` : '—') },
+    scope: { t: 'Видит', def: 1, cls: 'wrap muted', csv: x => (roleOf(x) ? roleScope(roleOf(x)) : '—') },
+  }, all: () => D.staff.map(x => x.id) },
+});
+/* шапка значков, как у справочников: добавить, изменить, удалить, Excel */
+const uBar = (pre, what, n, many) => [{ a: pre + '-add', i: 'plus', t: `Добавить ${what} (Ins)`, c: 'g big', k: 'ins' }, { a: pre + '-edit-sel', i: 'pencil', t: 'Изменить (Enter)', c: 'y', need: '1' }, '|', { a: pre + '-del-sel', i: 'trash', t: 'Удалить (Del)', c: 'r', need: many ? '+' : '1', k: 'del' }, '|', xlsBtn(pre + '-csv', n)];
 function pUsers() {
-  const sc = S.org;
   const tabs = `<div class="seg"><button class="${S.uTab === 'users' ? 'on' : ''}" data-act="utab" data-id="users">Пользователи</button><button class="${S.uTab === 'profiles' ? 'on' : ''}" data-act="utab" data-id="profiles">Профили прав</button><button class="${S.uTab === 'access' ? 'on' : ''}" data-act="utab" data-id="access">Доступ к сайту</button></div>`;
   if (S.uTab === 'access') return pAccess(tabs);
   if (S.uTab === 'profiles') {
-    const ps = D.profiles.filter(p => p.org === S.org);
-    return [`<button class="btn p" data-act="prof-add">${ico('plus')}Профиль</button>`, `${tabs}
-      <div class="note">${ico('info')}<span>Профиль — набор прав. Пользователю назначается готовый профиль, права по одному не настраиваются.</span></div>
-      <div class="profs">${ps.map(p => `<div class="prof"><h4>${esc(p.name)}</h4><div class="muted">${p.rights.length} из ${RIGHTS.length} прав · ${D.users.filter(u => u.profile === p.id).length} польз.</div>
-        <div class="rights">${RIGHTS.filter(r => p.rights.includes(r[0])).map(r => `<span class="tag n">${r[1]}</span>`).join('')}</div>
-        <div style="display:flex;gap:6px;margin-top:auto"><button class="btn sm" data-act="prof-edit" data-id="${p.id}">${ico('pencil')}Изменить</button><button class="btn sm bad" data-act="prof-del" data-id="${p.id}">${ico('trash')}</button></div></div>`).join('')}</div>`];
+    const ps = pList();
+    return ['', `${tabs}
+      <div class="note">${ico('info')}<span>Профиль — набор прав. Пользователю назначается готовый профиль, права по одному не настраиваются.</span></div>`
+      + gridCard('profiles', ps, uBar('prof', 'профиль', ps.length), 'prof-edit', 'Профилей пока нет.')];
   }
-  const us = D.users.filter(u => u.org === S.org && (sc === S.org || u.access.some(a => related(a, sc))));
-  return [`<button class="btn p" data-act="user-add">${ico('plus')}Пользователь</button>`, `${tabs}
-    <div class="card flush">${us.length ? `<table><tr><th>Пользователь</th><th>Профиль</th><th>Допуск</th><th>PIN</th><th class="acts"></th></tr>${us.map(u => {
-      const p = D.profiles.find(p => p.id === u.profile);
-      return `<tr><td><b>${esc(u.name)}</b></td><td>${p ? `<span class="tag i">${esc(p.name)}</span>` : '—'}</td><td class="muted">${u.access.length ? esc(u.access.map(nameOf).join(', ')) : 'нет допуска'}</td><td class="muted">••••</td>
-        <td class="acts"><button class="ibtn" data-act="user-edit" data-id="${u.id}" title="Изменить">${ico('pencil')}</button><button class="ibtn bad" data-act="user-del" data-id="${u.id}" title="Удалить">${ico('trash')}</button></td></tr>`;
-    }).join('')}</table>` : '<div class="empty">В этой части структуры пользователей нет.</div>'}</div>`];
+  const us = uList();
+  return ['', tabs + gridCard('users', us, uBar('user', 'пользователя', us.length, 1), 'user-edit', 'В этой части структуры пользователей нет.')];
 }
 
 /* ---------- Доступ к сайту: роли и сотрудники ---------- */
-const roleScope = r => r.admin ? 'Всё' : r.nodes.length ? r.nodes.map(nameOf).join(', ') : 'Вся компания';
 function pAccess(tabs) {
-  const lvl = { view: 'просмотр', edit: 'правка' };
-  const roles = D.roles.map(r => {
-    const tags = SECS.filter(([id]) => r.admin || r.perms[id] !== 'none' && r.perms[id]).map(([id, l]) => `<span class="tag ${r.admin || r.perms[id] === 'edit' ? 'n' : 'i'}">${l} · ${r.admin ? 'правка' : lvl[r.perms[id]]}</span>`).join('');
-    return `<div class="prof"><h4>${esc(r.name)}</h4><div class="muted">Видит: <b>${esc(roleScope(r))}</b> · сотрудников: ${D.staff.filter(x => x.role === r.id).length}</div>
-      <div class="rights">${tags || '<span class="muted">Ничего не видит</span>'}</div>
-      <div style="display:flex;gap:6px;margin-top:auto"><button class="btn sm" data-act="role-edit" data-id="${r.id}">${ico('pencil')}Изменить</button><button class="btn sm bad" data-act="role-del" data-id="${r.id}" aria-label="Удалить роль">${ico('trash')}</button></div></div>`;
-  }).join('');
-  const staff = `<div class="card flush"><table><tr><th>Сотрудник</th><th>Роль</th><th>Видит</th><th class="acts"></th></tr>${D.staff.map(x => {
-    const r = D.roles.find(r => r.id === x.role);
-    return `<tr><td><b>${esc(x.name)}</b>${x.id === staffNow().id ? ' <span class="tag n">сейчас вы</span>' : ''}</td><td>${r ? `<span class="tag i">${esc(r.name)}</span>` : '—'}</td><td class="muted">${r ? esc(roleScope(r)) : '—'}</td>
-      <td class="acts"><button class="ibtn" data-act="staff-edit" data-id="${x.id}" title="Изменить" aria-label="Изменить">${ico('pencil')}</button><button class="ibtn bad" data-act="staff-del" data-id="${x.id}" title="Удалить" aria-label="Удалить">${ico('trash')}</button></td></tr>`;
-  }).join('')}</table></div>`;
-  return [`<button class="btn" data-act="staff-add">${ico('plus')}Сотрудник</button><button class="btn p" data-act="role-add">${ico('plus')}Роль</button>`, `${tabs}
+  return ['', `${tabs}
     <div class="note">${ico('info')}<span>Роль решает, какие места человек видит (город, столовую, одну кассу; пусто — вся компания) и что делает в каждом разделе: ничего, только смотрит или ещё и правит. Чтобы проверить роль, выберите сотрудника в списке вверху справа.</span></div>
-    <div class="profs">${roles}</div><h3 class="sech">Сотрудники сайта</h3>${staff}`];
+    <h3 class="sech">Роли</h3>${gridCard('roles', D.roles, uBar('role', 'роль', D.roles.length), 'role-edit', 'Ролей пока нет.')}
+    <h3 class="sech">Сотрудники сайта</h3>${gridCard('staff', D.staff, uBar('staff', 'сотрудника', D.staff.length), 'staff-edit', 'Сотрудников пока нет.')}`];
 }
 function roleForm(r) {
   const chk = (n, ind) => `<label class="chk ind${ind}"><input type="checkbox" name="sc" value="${n.id}" ${r.nodes.includes(n.id) ? 'checked' : ''}>${ico(ICON_OF[n.type || 'org'] || 'home')}<span>${esc(n.name)}</span></label>`;
@@ -1516,7 +1605,7 @@ function pSecurity() {
   const cashiers = [...new Set(all.map(e => e.who))].sort((a, b) => a.localeCompare(b, 'ru'));
   if (S.secWho && !cashiers.includes(S.secWho)) cashiers.unshift(S.secWho);
   const LIM = 200, cr = pick(rows, 'cancel', 'refund'), rm = pick(rows, 'remove'), ds = pick(rows, 'discount');
-  return [`<button class="btn" data-act="sec-export">${ico('down')}Скачать CSV</button>`, `
+  return [tbIcons([{ a: 'sec-export', i: 'excel', t: 'Выгрузить журнал в Excel', c: 'g' }]), `
     ${periodBar()}${placeBar()}
     <div class="filters">
       <select class="input sm" data-chg="secType" aria-label="Вид события"><option value="">Все события</option>${Object.entries(SEC_TYPES).map(([k, v]) => `<option value="${k}" ${S.secType === k ? 'selected' : ''}>${v[0]}</option>`).join('')}</select>
@@ -1575,7 +1664,7 @@ function placeBar() {
 function pReports() {
   const sc = scope(), s = salesFor(sc, S.period, selNow()), max = Math.max(1, ...s.rows.map(r => r.sum));
   const pay = [['Карта', s.tot.card, '--m-card'], ['СБП', s.tot.qr, '--m-qr'], ['Наличные', s.tot.cash, '--m-cash']];
-  return [`<button class="btn" data-act="export">${ico('down')}Скачать CSV</button>`, `
+  return [tbIcons([{ a: 'export', i: 'excel', t: 'Выгрузить отчёт в Excel', c: 'g' }]), `
     ${periodBar()}${placeBar()}
     <div class="kpis">
       <div class="kpi"><div class="l">Выручка</div><div class="v m">${rub(s.tot.sum)}</div></div>
@@ -1898,8 +1987,16 @@ const A = {
       });
   },
   'dict-csv'(el) { const k = el.closest('[data-tbl]').dataset.tbl; xlsxOut(DICT[k].editT, k, sortRows(k, D[k].map(n => ({ id: n })))); },
-  'dict-edit-sel'() { const old = selOf('msecs')[0]; if (old) askName(DICT.msecs.editT, old, v => (v === old ? undefined : dictSet('msecs', old, v))); },
-  'dict-mv'(el) { const o = selOf('msecs')[0], i = D.msecs.indexOf(o), j = i + +el.dataset.id; if (i < 0 || j < 0 || j >= D.msecs.length) return; [D.msecs[i], D.msecs[j]] = [D.msecs[j], D.msecs[i]]; save(); render(); },
+  'ms-add'() {
+    const s = selOf('msecs'), n = s.length === 1 && s[0]; if (!n) { msOpen('Новая группа меню', ''); return; }
+    DEL_DO = id => (id === 'sub' ? msOpen(`Добавить подгруппу в группу «${n}»`, n) : msOpen('Новая группа меню', D.msx[n].parent));
+    openModal({ title: 'Добавить', cancel: 'Отмена', body: `<div class="dopts">${delOpt('grp', 'folder-plus', 'Добавить группу', `На одном уровне с «${esc(n)}».`)}${delOpt('sub', 'plus', 'Добавить подгруппу', `Внутри группы «${esc(n)}».`)}</div>` });
+  },
+  'ms-edit'(el) { msEdit(el.dataset.id); },
+  'ms-edit-sel'() { msEdit(selOf('msecs')[0]); },
+  'ms-del-sel'() { msDel(selOf('msecs')); },
+  'ms-mv'(el) { const n = selOf('msecs')[0]; if (!n) return; const sib = msKids(D.msx[n].parent), o = sib[sib.indexOf(n) + +el.dataset.id]; if (!o) return; const a = D.msecs.indexOf(n), b = D.msecs.indexOf(o); D.msecs[a] = o; D.msecs[b] = n; msSync(); save(); render(); },
+  'ms-csv'() { xlsxOut('Группы меню', 'msecs', msRows()); },
   'del-do'(el) { if (DEL_DO) DEL_DO(el.dataset.id); },
   'pt-add'() { openModal({ title: 'Новый вид цен', body: ptForm({ name: '', note: '' }), save: fd => savePt(fd, null) }); },
   'pt-copy'() { const p = ptById(selOf('ptypes')[0]); if (p) openModal({ title: 'Новый вид цен (копия)', body: ptForm({ ...p, name: p.name + ' (копия)', base: false }) + '<p class="muted sm">Цены скопируются из «' + esc(p.name) + '».</p>', save: fd => savePt(fd, null, p) }); },
@@ -2112,6 +2209,22 @@ const A = {
   },
   'user-edit'(el) { const u = D.users.find(u => u.id === el.dataset.id); openModal({ title: u.name, body: userForm(u), save: fd => saveUser(fd, u) }); },
   'user-del'(el) { const u = D.users.find(u => u.id === el.dataset.id); openModal({ title: 'Удалить «' + u.name + '»?', label: 'Удалить', danger: true, body: '<p class="muted">Он больше не сможет войти ни на одну кассу.</p>', save: () => { D.users = D.users.filter(x => x !== u); logAct(`Удалён пользователь «${u.name}»`, S.org, S.org); } }); },
+  'user-edit-sel'() { A['user-edit']({ dataset: { id: selOf('users')[0] } }); },
+  'user-del-sel'() {
+    const ids = selOf('users'), us = D.users.filter(u => ids.includes(u.id));
+    if (us.length < 2) { if (us.length) A['user-del']({ dataset: { id: us[0].id } }); return; }
+    openModal({ title: `Удалить пользователей: ${us.length}?`, label: 'Удалить', danger: true, body: `<p class="muted">${us.map(u => esc(u.name)).join(', ')}. Они больше не смогут войти ни на одну кассу.</p>`, save: () => { D.users = D.users.filter(u => !ids.includes(u.id)); logAct(`Удалены пользователи: ${us.length}`, S.org, S.org); } });
+  },
+  'user-csv'() { xlsxOut('Пользователи', 'users', sortRows('users', uList())); },
+  'prof-edit-sel'() { A['prof-edit']({ dataset: { id: selOf('profiles')[0] } }); },
+  'prof-del-sel'() { A['prof-del']({ dataset: { id: selOf('profiles')[0] } }); },
+  'prof-csv'() { xlsxOut('Профили прав', 'profiles', sortRows('profiles', pList())); },
+  'role-edit-sel'() { A['role-edit']({ dataset: { id: selOf('roles')[0] } }); },
+  'role-del-sel'() { A['role-del']({ dataset: { id: selOf('roles')[0] } }); },
+  'role-csv'() { xlsxOut('Роли', 'roles', sortRows('roles', D.roles)); },
+  'staff-edit-sel'() { A['staff-edit']({ dataset: { id: selOf('staff')[0] } }); },
+  'staff-del-sel'() { A['staff-del']({ dataset: { id: selOf('staff')[0] } }); },
+  'staff-csv'() { xlsxOut('Сотрудники сайта', 'staff', sortRows('staff', D.staff)); },
   'role-add'() { openModal({ title: 'Новая роль', sheet: true, body: roleForm({ name: '', admin: false, nodes: [], perms: { overview: 'view' } }), save: fd => saveRole(fd, null) }); },
   'role-edit'(el) { const r = D.roles.find(r => r.id === el.dataset.id); openModal({ title: 'Роль «' + r.name + '»', sheet: true, body: roleForm(r), save: fd => saveRole(fd, r) }); },
   'role-del'(el) {

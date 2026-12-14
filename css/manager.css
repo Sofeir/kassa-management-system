@@ -154,7 +154,7 @@ tr[data-row].sel td{background:var(--acc-soft)}
 tr[data-row].cur td{box-shadow:inset 0 1px 0 var(--acc-line),inset 0 -1px 0 var(--acc-line)}
 tr[data-row].cur td:first-child{box-shadow:inset 3px 0 0 var(--acc),inset 0 1px 0 var(--acc-line),inset 0 -1px 0 var(--acc-line)}
 tr.drag td{opacity:.45}
-.tb.b{color:#3b82f6}.tb.b svg{stroke-width:2.8}
+.tb.b{color:#3b82f6}.tb.b svg{stroke-width:2.8}.tb.b[data-act="menu-print"] svg{stroke-width:1.7}
 /* таблица-список: колонки по настройке, ширина тянется мышью, сортировка по заголовку */
 table.grid{table-layout:fixed}
 table.grid th,table.grid td{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
@@ -380,7 +380,7 @@ input[type=checkbox]:disabled{opacity:.45;cursor:not-allowed}
 .split.off{grid-template-columns:56px minmax(0,1fr);gap:20px}
 .cmain{min-width:0}
 .ctree{position:sticky;top:0;max-height:calc(100vh - 110px);overflow:auto;overscroll-behavior:contain;background:var(--card);border:1px solid var(--line);border-radius:var(--r-lg);padding:10px}
-.tn.root .tt{width:28px;height:28px;margin:-4px -4px -4px 0;flex:none}
+.tn.root .tt{width:28px;height:28px;margin:-4px -4px -4px 0;flex:none;padding:0}
 .tn.root .tt svg{width:16px;height:16px}
 /* свёрнутая структура: узкая кнопка слева вместо дерева */
 .rail{display:flex;flex-direction:column;align-items:center;gap:10px;padding:14px 0;background:var(--card);border:1px solid var(--line);border-radius:var(--r-lg);color:var(--tx-2);font-weight:600;font-size:12px;position:sticky;top:0}
@@ -954,3 +954,7 @@ svg.fl{transform:scaleX(-1)}
 .pksrch{position:relative;flex:none}
 .pksrch .input{height:46px;padding-left:46px;width:100%}
 .pksrch svg{position:absolute;left:16px;top:50%;transform:translateY(-50%);color:var(--tx-3);pointer-events:none}
+/* перетаскивание групп меню по строкам таблицы */
+tr.drop td{background:var(--acc-soft)}
+tr.drop-b td{box-shadow:inset 0 3px 0 var(--acc)}
+tr.drop-a td{box-shadow:inset 0 -3px 0 var(--acc)}

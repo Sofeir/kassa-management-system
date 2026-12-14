@@ -273,6 +273,9 @@ function initDict(d) {
   if (!d.units) d.units = ['порция', 'шт', 'г', 'кг', 'мл', 'л'];
   if (!d.msecs) d.msecs = SECTIONS.slice(); /* группы меню: общий справочник предприятия */
   (d.items || []).forEach(i => { if (i.section && !d.msecs.includes(i.section)) d.msecs.push(i.section); });
+  if (!d.msx) d.msx = {}; /* дерево групп меню: название → родитель и код с 300000 */
+  d.msecs.forEach(n => { if (!d.msx[n]) d.msx[n] = { parent: '', code: 0 }; });
+  d.msecs.forEach(n => { if (!d.msx[n].code) d.msx[n].code = d.msecs.reduce((m, x) => Math.max(m, d.msx[x].code || 0), 299999) + 1; });
   if (!d.vats) d.vats = ['Без НДС', '0%', '10%', '20%'];
   if (!d.ptypes) d.ptypes = d.orgs.map((o, i) => ({ id: 'pt' + (i + 1), org: o.id, name: 'Розничная', note: 'Цена из карточки каталога', base: true }));
   d.cat.forEach(c => { // у позиции могла быть единица или НДС, которых нет в списке

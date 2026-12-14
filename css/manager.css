@@ -965,4 +965,12 @@ tr.drop-a td{box-shadow:inset 0 -3px 0 var(--acc)}
 .hk-madd{display:flex;margin-top:12px}
 .grp>.tb.r{display:grid}
 .tb-ph{width:34px;flex:none}
-td.wrap .tag{white-space:normal;border-radius:8px}
+td.wrap .tag{white-space:normal;border-radius:8px;margin:3px 6px 3px 0}
+.mstn{display:flex;align-items:center;gap:8px;min-height:24px}
+.mstn .fold{width:22px;height:22px;border:0;background:none;padding:0;display:grid;place-items:center;color:var(--tx-3);flex:none;cursor:pointer;border-radius:6px}
+.mstn .fold:hover{background:var(--panel);color:var(--tx)}
+.mstn .fold svg{width:16px;height:16px;transition:transform .15s}
+.mstn .fold.shut svg{transform:rotate(-90deg)}
+.mstn .fold.none{visibility:hidden}
+.mstn>.i{width:18px;height:18px;color:var(--acc-tx);flex:none}
+.mstn>span{font-weight:500}

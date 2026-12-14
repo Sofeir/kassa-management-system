@@ -460,8 +460,8 @@ const GRIDS = {
   }, all: () => catRows().rows.map(c => c.id) },
   msecs: { nosort: 1, cols: {
     code: { t: 'Код', must: 1, def: 1, cls: 'r num', csv: r => D.msx[r.id].code, td: r => D.msx[r.id].code },
-    name: { t: 'Название', must: 1, def: 1, cls: 'wrap', csv: r => r.id, fit: r => txW(r.id, fnt(700, 14)) + r.d * 24, td: r => `<b style="margin-left:${r.d * 24}px">${esc(r.id)}</b>` },
-  }, all: () => msWalk().map(([n]) => n) },
+    name: { t: 'Название', must: 1, def: 1, csv: r => r.id, fit: r => txW(r.id, fnt(r.d ? 500 : 700, 14)) + r.d * 22 + 56, td: r => `<span class="mstn" style="padding-left:${r.d * 22}px"><button class="fold ${r.k ? '' : 'none'} ${S.msShut?.[r.id] ? 'shut' : ''}" data-act="msfold" data-id="${esc(r.id)}" aria-label="Свернуть или развернуть">${ico('chev')}</button>${ico('folder')}${r.d ? `<span>${esc(r.id)}</span>` : `<b>${esc(r.id)}</b>`}</span>` },
+  }, all: () => msRows().map(r => r.id) },
   units: { def: { k: 'name', d: 1 }, cols: dictCols('units'), all: () => D.units.slice() },
   vats: { def: { k: 'name', d: 1 }, cols: dictCols('vats'), all: () => D.vats.slice() },
   packs: { def: { k: 'name', d: 1 }, cols: {
@@ -683,7 +683,8 @@ const msWalk = (p = '', d = 0) => msKids(p).flatMap(n => [[n, d], ...msWalk(n, d
 const msSub = n => [n, ...msKids(n).flatMap(msSub)];
 const msNextCode = () => D.msecs.reduce((m, n) => Math.max(m, +D.msx[n].code || 0), 299999) + 1;
 const msSync = () => { D.msecs = msWalk().map(([n]) => n); };
-const msRows = () => msWalk().map(([n, d]) => ({ id: n, d }));
+/* свёрнутые группы прячут подгруппы, как дерево каталога */
+const msRows = (p = '', d = 0) => msKids(p).flatMap(n => { const k = msKids(n).length; return [{ id: n, d, k }, ...(k && !S.msShut?.[n] ? msRows(n, d + 1) : [])]; });
 function cMsecs() {
   const rows = msRows(), one = selOf('msecs').length === 1 && selOf('msecs')[0], sib = one ? msKids(D.msx[one].parent) : [], gi = sib.indexOf(one);
   return ['', `<div class="note">${ico('info')}<span>${DICT.msecs.note}</span></div>` + gridCard('msecs', rows, [{ a: 'ms-add', i: 'folder-plus', t: 'Добавить группу или подгруппу (Ins)', c: 'g big', k: 'ins' }, { a: 'ms-edit-sel', i: 'pencil', t: 'Изменить', c: 'y', need: '1' }, '|', { a: 'ms-del-sel', i: 'trash', t: 'Удалить (Del)', c: 'r', need: '+', k: 'del' }, '|',
@@ -1435,7 +1436,7 @@ Object.assign(GRIDS, {
     name: { t: 'Профиль', must: 1, def: 1, csv: p => p.name, td: p => `<b>${esc(p.name)}</b>` },
     n: { t: 'Прав', def: 1, cls: 'r num', csv: p => p.rights.length, fit: p => txW(`${p.rights.length} из ${RIGHTS.length}`, fnt(400, 14)), td: p => `${p.rights.length} из ${RIGHTS.length}` },
     users: { t: 'Пользователей', def: 1, cls: 'r num', csv: p => D.users.filter(u => u.profile === p.id).length },
-    rights: { t: 'Права', def: 1, cls: 'wrap', csv: p => RIGHTS.filter(r => p.rights.includes(r[0])).map(r => r[1]).join(', '), td: p => RIGHTS.filter(r => p.rights.includes(r[0])).map(r => `<span class="tag n">${r[1]}</span>`).join(' ') },
+    rights: { t: 'Права', def: 1, cls: 'wrap', csv: p => RIGHTS.filter(r => p.rights.includes(r[0])).map(r => r[1]).join(', '), td: p => RIGHTS.filter(r => p.rights.includes(r[0])).map(r => `<span class="tag n">${r[1]}</span>`).join('') },
   }, all: () => pList().map(p => p.id) },
   roles: { cols: {
     name: { t: 'Роль', must: 1, def: 1, csv: r => r.name, td: r => `<b>${esc(r.name)}</b>` },
@@ -1957,6 +1958,7 @@ const A = {
   'cg-mv'(el) { gSwap(gById(S.cgrp), +el.dataset.id); },
   cpage(el) { S.cpage = (S.cpage || 0) + +el.dataset.id; render(); },
   gpick(el) { S.cgrp = el.dataset.id; render(); },
+  msfold(el) { const id = el.dataset.id; (S.msShut = S.msShut || {})[id] = !S.msShut[id]; render(); },
   gfold(el) { const id = el.dataset.id; (S.gopen = S.gopen || {})[id] = !(S.gopen[id] ?? (!gById(id).parent || gAnc(S.cgrp).includes(id))); render(); },
   ftab(el) {
     const m = el.closest('.modal'), id = el.dataset.id;
@@ -2002,7 +2004,7 @@ const A = {
   'ms-edit-sel'() { msEdit(selOf('msecs')[0]); },
   'ms-del-sel'() { msDel(selOf('msecs')); },
   'ms-mv'(el) { const n = selOf('msecs')[0]; if (!n) return; const sib = msKids(D.msx[n].parent), o = sib[sib.indexOf(n) + +el.dataset.id]; if (!o) return; const a = D.msecs.indexOf(n), b = D.msecs.indexOf(o); D.msecs[a] = o; D.msecs[b] = n; msSync(); save(); render(); },
-  'ms-csv'() { xlsxOut('Группы меню', 'msecs', msRows()); },
+  'ms-csv'() { xlsxOut('Группы меню', 'msecs', msWalk().map(([id, d]) => ({ id, d }))); },
   'del-do'(el) { if (DEL_DO) DEL_DO(el.dataset.id); },
   'pt-add'() { openModal({ title: 'Новый вид цен', body: ptForm({ name: '', note: '' }), save: fd => savePt(fd, null) }); },
   'pt-copy'() { const p = ptById(selOf('ptypes')[0]); if (p) openModal({ title: 'Новый вид цен (копия)', body: ptForm({ ...p, name: p.name + ' (копия)', base: false }) + '<p class="muted sm">Цены скопируются из «' + esc(p.name) + '».</p>', save: fd => savePt(fd, null, p) }); },

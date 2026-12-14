@@ -148,7 +148,10 @@ td.acts{text-align:right;white-space:nowrap;width:1%}
 .tbar .tb-t{margin-left:auto;padding:0 6px}
 @media (hover:hover){.tb:not([disabled]):hover{background:var(--card-hi);border-color:var(--line-strong)}}
 tr[data-row]{cursor:pointer;user-select:none}
-tr[data-row].msg td{background:color-mix(in srgb,var(--acc-soft) 60%,transparent);border-top:1px solid var(--acc-line)}
+tr[data-row].msg td{background:var(--acc-soft);border-top:1px solid var(--acc-line)}
+tr[data-row].msub td{background:color-mix(in srgb,var(--acc-soft) 40%,transparent)}
+tr[data-row].msg td:first-child,tr[data-row].msub td:first-child{box-shadow:inset 3px 0 0 var(--acc-line)}
+tr[data-row].mend td{border-bottom:2px solid var(--acc-line)}
 tr[data-row].sel td{background:var(--acc-soft)}
 @media (hover:hover){tr[data-row]:not(.sel):hover td{background:var(--card-hi)}}
 tr[data-row].cur td{box-shadow:inset 0 1px 0 var(--acc-line),inset 0 -1px 0 var(--acc-line)}
@@ -975,5 +978,4 @@ td.wrap .tag{white-space:normal;border-radius:8px;margin:3px 6px 3px 0}
 .mstn .fold.none{visibility:hidden}
 .mstn>span{font-weight:500}
 .mstn .msg-n{font-size:13.5px;font-weight:800;letter-spacing:.06em;text-transform:uppercase;color:var(--acc-tx)}
-.mstn em{font-style:normal;font-size:12px;font-weight:700;color:var(--acc-tx);background:var(--card);border:1px solid var(--acc-line);border-radius:var(--r-pill);padding:1px 9px}
 .msg .mstn .fold{color:var(--acc-tx)}

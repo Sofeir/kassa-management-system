@@ -828,7 +828,10 @@ table.dict td{padding:16px 20px}
 .hint p{margin:4px 0 0;line-height:1.5}
 
 /* ---------- меню: слева разделы, справа позиции ---------- */
-.mlay{display:grid;grid-template-columns:230px minmax(0,1fr);gap:16px;align-items:start}
+.mlay{display:grid;grid-template-columns:252px minmax(0,1fr);gap:16px;align-items:start}
+/* дерево групп меню: вес шрифта не меняется при выборе (иначе подпись переносится и плашка раздувается), строка ниже */
+.mlay .tn.tl-row{padding:8px 12px}
+.mlay .tn.tl-row.on{font-weight:500}
 .mlay:has(>.mmain:only-child){grid-template-columns:1fr}
 .mmain{min-width:0}
 .mt-n{padding:8px 12px 4px}

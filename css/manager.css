@@ -982,3 +982,11 @@ td:has(>.tl),.tn.tl-row{position:relative}
 .prr:last-child{border-bottom:0}
 .prr.h{background:var(--card);color:var(--tx-3);font-size:12px;font-weight:600;text-transform:uppercase;letter-spacing:.05em}
 .prr .num{text-align:right}
+.pdot{display:inline-block;width:9px;height:9px;border-radius:50%;background:var(--warn);box-shadow:0 0 0 0 var(--warn-line);animation:pdot 1.6s ease-out infinite;flex:none;margin-right:8px;vertical-align:1px}
+@keyframes pdot{0%{box-shadow:0 0 0 0 var(--warn-line)}70%,100%{box-shadow:0 0 0 7px transparent}}
+@media (prefers-reduced-motion:reduce){.pdot{animation:none}}
+.seg button .pdot{margin:0 0 0 8px}
+.pubb{margin-left:auto}
+.hk-top .pubb{margin-left:0}
+.btn.pubb:not(:disabled){border-color:var(--warn-line);background:var(--warn-soft);color:var(--warn-tx)}
+.hkb.pubb:not(:disabled){border-color:var(--warn-line);background:var(--warn-soft);color:var(--warn-tx)}

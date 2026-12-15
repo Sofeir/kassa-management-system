@@ -277,6 +277,7 @@ function initDict(d) {
   d.msecs.forEach(n => { if (!d.msx[n]) d.msx[n] = { parent: '', code: 0 }; });
   d.msecs.forEach(n => { if (!d.msx[n].code) d.msx[n].code = d.msecs.reduce((m, x) => Math.max(m, d.msx[x].code || 0), 299999) + 1; });
   if (!d.vats) d.vats = ['Без НДС', '0%', '10%', '20%'];
+  if (!d.pub) d.pub = {}; /* что опубликовано в кассу: по меню — отпечатки меню и горячих клавиш */
   if (!d.ptypes) d.ptypes = d.orgs.map((o, i) => ({ id: 'pt' + (i + 1), org: o.id, name: 'Розничная', note: 'Цена из карточки каталога', base: true }));
   d.cat.forEach(c => { // у позиции могла быть единица или НДС, которых нет в списке
     if (c.unit && !d.units.includes(c.unit)) d.units.push(c.unit);
@@ -409,17 +410,16 @@ const menuPt = m => (m && ptById(m.pt)) || ptBase(m ? m.org : S.org);
 /* таблица цен D.prices: { org, pt (вид цен), cat (позиция), at (с какого момента), price, doc (переоценка или null) }. Цена на момент — последняя запись не позже него */
 const PRICE_START = '2000-01-01T00:00';
 const priceRec = (cat, pt, at, skip) => { let b = null; for (const r of D.prices) if (r.cat === cat && r.pt === pt && r.at <= at && r.doc !== skip && (!b || r.at >= b.at)) b = r; return b; };
-/* у вида нет записи по позиции — берём цену основного вида с округлением этого вида */
+/* нет записи по позиции у этого вида цен — цена 0 (розничные цены не подставляем) */
 const catPrice = (c, pt, at = nowLocal(), skip) => {
   if (!c) return 0;
   const p = ptById(pt) || ptBase(c.org); if (!p) return 0;
-  const r = priceRec(c.id, p.id, at, skip); if (r) return p.base ? ptRound(r.price, p) : r.price;
-  const b = p.base ? null : ptBase(p.org), rb = b && priceRec(c.id, b.id, at, skip);
-  return rb ? ptRound(rb.price, p) : 0;
+  const r = priceRec(c.id, p.id, at, skip); return r ? (p.base ? ptRound(r.price, p) : r.price) : 0;
 };
-/* у вида цен ещё нет своих цен (не было переоценки) — показываем цены основного вида с его округлением */
-const ptNoOwn = p => !!p && !p.base && !D.prices.some(x => x.pt === p.id);
-const ptNoOwnTag = p => ptNoOwn(p) ? `<span class="tag n" data-tip="Своих цен у вида пока нет: показаны цены вида «${esc((ptBase(p.org) || {}).name || '')}». Задайте цены переоценкой">как «${esc((ptBase(p.org) || {}).name || '')}»</span>` : '';
+/* публикация в кассу: у меню и у горячих клавиш свой отпечаток опубликованного. Отличие от текущего = есть неопубликованные правки */
+const hashStr = t => { let h = 5381; for (let i = 0; i < t.length; i++) h = ((h << 5) + h + t.charCodeAt(i)) | 0; return String(h); };
+const pubNow = (m, part) => hashStr(JSON.stringify(part === 'hk' ? D.hk.filter(x => x.menu === m.id) : [m.name, m.pt || '', D.items.filter(i => i.menu === m.id), D.combos.filter(c => c.menu === m.id)]));
+const pubDirty = (m, part) => { if (!m) return false; if (!D.pub[m.id]) D.pub[m.id] = { menu: pubNow(m, 'menu'), hk: pubNow(m, 'hk') }; return D.pub[m.id][part] !== pubNow(m, part); };
 /* цена позиции меню = цена вида цен меню × коэффициент; своей цены у позиции меню нет (старое it.price не читаем) */
 const itemPrice = it => Math.round(catPrice(catById(it.cat), (menuPt(D.menus.find(m => m.id === it.menu)) || {}).id) * (it.coef || 1) * 100) / 100;
 

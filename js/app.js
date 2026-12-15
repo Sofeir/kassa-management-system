@@ -21,6 +21,7 @@ S.orgOpen = false;
 { const m = { structure: ['company', 'ctab', 'structure'], menu: ['company', 'ctab', 'menu'], kassas: ['company', 'ctab', 'kassas'], security: ['reports', 'rtab', 'security'], journal: ['reports', 'rtab', 'journal'] }[S.page]; if (m) { S.page = m[0]; S[m[1]] = m[2]; } }
 if (S.page === 'templates') { S.page = 'company'; S.ctab = 'tpls'; }
 if (!['overview', 'company', 'catalog', 'docs', 'users', 'reports'].includes(S.page)) S.page = 'overview';
+if (!['day', 'combo', 'assign', 'keys'].includes(S.mtab)) S.mtab = 'day'; /* вкладки меню: «Названия блюд» убрана */
 if (!['structure', 'kassas', 'menu', 'msecs', 'ads', 'tpls'].includes(S.ctab)) S.ctab = 'structure'; /* «Пользователи» и «Шаблоны» теперь отдельные пункты меню */
 /* выбранное место при входе: вся организация; раскрытое в списке мест живёт только в сеансе */
 S.opened = {}; S.node = null; S.hkPath = []; S.hkOpen = {};
@@ -50,7 +51,7 @@ const myOrg = () => orgById(S.org);
 
 const PAGES = [['overview', 'Обзор', 'home'], ['company', 'Управление кассами', 'tree'], ['catalog', 'Справочники', 'list'], ['docs', 'Документы', 'doc'], ['users', 'Пользователи', 'users'], ['reports', 'Отчёты и безопасность', 'shield']];
 const CTABS = [['structure', 'Состав', 'list'], ['kassas', 'Кассы', 'reg'], ['menu', 'Меню', 'menu'], ['msecs', 'Группы меню', 'folder'], ['ads', 'Реклама', 'ad'], ['tpls', 'Шаблоны касс', 'tpl']];
-const MTABS = [['day', 'Меню'], ['combo', 'Комплексы'], ['assign', 'Время продажи комплексов'], ['keys', 'Горячие клавиши'], ['names', 'Названия блюд']];
+const MTABS = [['day', 'Меню'], ['combo', 'Комплексы'], ['assign', 'Время продажи комплексов'], ['keys', 'Горячие клавиши']];
 const RTABS = [['sales', 'Продажи', 'rep'], ['security', 'Журнал безопасности', 'shield'], ['journal', 'Журнал изменений', 'log']];
 
 /* ---------- каркас ---------- */
@@ -544,7 +545,7 @@ function cItems() {
   const body = shown.map(c => `<tr class="${rowCls('cat', c.id)}" data-row="${c.id}" data-dbl="cat-edit" data-id="${c.id}" draggable="true">${gridRow('cat', c)}</tr>`).join('');
   const pager = `<div class="pager"><span class="muted">${rows.length ? `Показано ${from + 1}–${from + shown.length} из ${rows.length}` : ''}<span class="seln" data-tbl="cat">${selTxt(selOf('cat').length)}</span></span>${pages > 1 ? `<span class="grow"></span><button class="btn sm" data-act="cpage" data-id="-1" ${S.cpage ? '' : 'disabled'}>${ico('chev', 'back')}Назад</button><span class="muted">${S.cpage + 1} из ${pages}</span><button class="btn sm" data-act="cpage" data-id="1" ${S.cpage < pages - 1 ? '' : 'disabled'}>Дальше${ico('chev', 'fwd')}</button>` : ''}</div>`;
   const main = `<div class="cmain">
-    <div class="cbar">${seg}<div class="acts"><label class="mb-pt" data-tip="Цены каталога показаны по этому виду цен">Вид цен<select class="input" data-chg="cpt" aria-label="Вид цен">${ptsOf(S.org).map(p => `<option value="${p.id}" ${p.id === cptCur().id ? 'selected' : ''}>${esc(p.name)}</option>`).join('')}</select></label>${ptNoOwnTag(cptCur())}<label class="chk"><input type="checkbox" data-chg="carch" ${arch ? 'checked' : ''}><span>Показать архивные</span></label><input class="input" style="width:230px" type="search" placeholder="Код, название или штрихкод" aria-label="Поиск по каталогу" data-chg="cq" value="${esc(S.cq || '')}"></div></div>
+    <div class="cbar">${seg}<div class="acts"><label class="mb-pt" data-tip="Цены каталога показаны по этому виду цен">Вид цен<select class="input" data-chg="cpt" aria-label="Вид цен">${ptsOf(S.org).map(p => `<option value="${p.id}" ${p.id === cptCur().id ? 'selected' : ''}>${esc(p.name)}</option>`).join('')}</select></label><label class="chk"><input type="checkbox" data-chg="carch" ${arch ? 'checked' : ''}><span>Показать архивные</span></label><input class="input" style="width:230px" type="search" placeholder="Код, название или штрихкод" aria-label="Поиск по каталогу" data-chg="cq" value="${esc(S.cq || '')}"></div></div>
     <div class="card flush">${tbar('cat', (arch ? [{ a: 'cat-restore-sel', i: 'undo', t: 'Вернуть из архива', c: 'g', need: '+' }] : [{ a: 'cat-add', i: 'plus', t: 'Добавить (Ins)', c: 'g big', k: 'ins' }, { a: 'cat-copy', i: 'copy-plus', t: 'Добавить копированием (F9)', c: 'g', need: '1', k: 'copy' }, '|', { a: 'cat-del-sel', i: 'trash', t: 'Удалить или в архив (Del)', c: 'r', need: '+', k: 'del' }, '|', { a: 'cat-resched', i: 'percent', t: 'Переоценить отмеченные позиции по виду цен «' + esc(cptCur().name) + '»', c: 'g', need: '+' }]).concat(['|', { a: 'cat-csv', i: 'excel', t: 'Выгрузить список в Excel', c: 'g', dis: !rows.length }]))}${rows.length ? `${gridHead('cat', all, 'cat')}${body}</table>` : `<div class="empty">${all.length ? 'Ничего не найдено.' : arch ? 'В архиве пусто.' : 'Каталог пуст. Добавьте первую позицию.'}</div>`}</div>${pager}</div>`;
   return ['', `<div class="split gs">${tree}${main}</div>`];
 }
@@ -593,7 +594,7 @@ function catForm(c, isNew) {
         <div class="field"><label for="f-pack">Фасовка</label><select class="input" id="f-pack" name="pack"><option value="">Без фасовки</option>${packs.map(p => `<option value="${p.id}" ${p.id === c.pack ? 'selected' : ''}>${esc(p.name)}</option>`).join('')}</select><span class="hint">Если выбрана фасовка, единица берётся из неё.</span></div></div>
       <div class="frow"><div class="field"><label for="f-vat">НДС</label><select class="input" id="f-vat" name="vat">${D.vats.map(u => `<option ${u === c.vat ? 'selected' : ''}>${esc(u)}</option>`).join('')}</select></div>
         <div class="field"><label for="f-price">${ptsOf(S.org).length > 1 ? `Цена «${esc(ptBase(S.org).name)}», ₽` : 'Цена за единицу, ₽'}</label><input class="input" id="f-price" name="price" inputmode="decimal" value="${pv === '' ? '' : pv}"></div></div>
-      ${ptsOf(S.org).filter(p => !p.base).length ? `<div class="frow ptp">${ptsOf(S.org).filter(p => !p.base).map(p => `<div class="field"><label for="f-pt${p.id}">Цена «${esc(p.name)}», ₽</label><input class="input" id="f-pt${p.id}" name="pt_${p.id}" inputmode="decimal" placeholder="Как основная" value="${ownP(p)}"></div>`).join('')}</div>` : ''}
+      ${ptsOf(S.org).filter(p => !p.base).length ? `<div class="frow ptp">${ptsOf(S.org).filter(p => !p.base).map(p => `<div class="field"><label for="f-pt${p.id}">Цена «${esc(p.name)}», ₽</label><input class="input" id="f-pt${p.id}" name="pt_${p.id}" inputmode="decimal" placeholder="0" value="${ownP(p)}"></div>`).join('')}</div>` : ''}
       ${isNew ? '' : c.archived ? `<button type="button" class="btn" data-act="cat-restore" data-id="${c.id}">${ico('undo')}Вернуть из архива</button>` : `<button type="button" class="btn bad" data-act="cat-del" data-id="${c.id}">${ico('trash')}Удалить или убрать в архив</button>`}
     </div>
     <div class="fpane" data-p="bc">
@@ -986,11 +987,11 @@ function cKassas() {
 /* ---------- каркасы вкладок, которые заполним позже ---------- */
 const SOON = {
   assign: ['list', 'Время продажи комплексов', 'В какие дни и часы продаётся каждый комплекс и на каких кассах.', ['Дни недели и часы продажи', 'Столовые и кассы, где действует комплекс', 'Замена блюд на конкретный день']],
-  names: ['list', 'Названия блюд', 'Как блюдо называется на кнопке кассы, на чеке и на экране покупателя.', ['Короткое название для кнопки', 'Полное название для чека', 'Название для отчётов']],
   ads: ['ad', 'Показ рекламы', 'Что показывать, в каком порядке и когда, и на какие кассы это отправить.', ['Загрузка видео и фото', 'Порядок и длительность показа', 'Расписание по времени суток', 'На какие столовые и кассы отправить']],
 };
 const soon = ([ic, title, text, plan]) => `<div class="card soon"><span class="tpl-ic big">${ico(ic)}</span><div><h3>${title}</h3><p class="muted">${text}</p><div class="muted sm" style="margin-top:10px">Что здесь будет:</div><ul class="plan">${plan.map(x => `<li>${x}</li>`).join('')}</ul><span class="tag n">Каркас: поля заполним позже</span></div></div>`;
-const menuSeg = () => `<div class="seg">${MTABS.map(([id, l]) => `<button class="${S.mtab === id ? 'on' : ''}" data-act="tab" data-key="mtab" data-id="${id}">${l}</button>`).join('')}</div>`;
+const pubDot = '<i class="pdot" aria-hidden="true"></i>';
+const menuSeg = () => { const m = menuCtx().m; return `<div class="seg">${MTABS.map(([id, l]) => `<button class="${S.mtab === id ? 'on' : ''}" data-act="tab" data-key="mtab" data-id="${id}">${l}${m && (id === 'day' ? pubDirty(m, 'menu') : id === 'keys' && pubDirty(m, 'hk')) ? pubDot : ''}</button>`).join('')}</div>`; };
 
 function cAds() {
   const sc = scope(), n = kassasUnder(sc).length;
@@ -1020,12 +1021,13 @@ function menuBar({ sc, ms, m }) {
   if (m) {
     const n = menuKassas(m).length, pts = ptsOf(m.org), pt = menuPt(m);
     info = `<button class="btn lnk" data-act="menu-where" data-tip="Где применено: открыть список мест">${ico('tree')}${n ? `Действует на ${kassaWord(n)}` : 'Нигде не применено'}</button>
-      <label class="mb-pt" data-tip="Цены, по которым продаёт это меню. Виды цен — в каталоге">Вид цен<select class="input" id="menu-pt">${pts.map(p => `<option value="${p.id}" ${p === pt ? 'selected' : ''}>${esc(p.name)}</option>`).join('')}</select></label>${ptNoOwnTag(pt)}`;
+      <label class="mb-pt" data-tip="Цены, по которым продаёт это меню. Виды цен — в каталоге">Вид цен<select class="input" id="menu-pt">${pts.map(p => `<option value="${p.id}" ${p === pt ? 'selected' : ''}>${esc(p.name)}</option>`).join('')}</select></label>`;
   }
   const tb = (a, i, t, c = '') => `<button class="tb ${c}" data-act="${a}" data-tip="${t}" aria-label="${t}">${ico(i)}</button>`;
   const acts = `<div class="mb-a">${tb('menu-new', 'plus', 'Создать новое меню', 'g big')}${m ? tb('menu-ren', 'pencil', 'Переименовать меню', 'y') + tb('menu-copy', 'copy-plus', 'Создать копию меню', 'g') + tb('menu-del', 'trash', 'Удалить меню', 'r') : ''}</div>`;
   const kinfo = onK ? `<div class="mb-k"><span>Касса «${esc(nameOf(sc))}»: ${own ? `работает по меню «${esc(own.name)}»${own === m ? '' : ', вы смотрите другое'}` : 'меню не назначено'}.</span><button class="btn sm" data-act="menu-set" data-id="${sc}">${own ? 'Сменить меню кассы' : 'Назначить меню'}</button></div>` : '';
-  return `<div class="card mbar"><div class="mb-top">${seg}${acts}${info}</div>${kinfo}</div>`;
+  const dirty = pubDirty(m, 'menu'), pub = m ? `<button class="btn pubb" data-act="pub-menu" ${dirty ? '' : 'disabled'} data-tip="${dirty ? 'Отправить меню на кассы: есть неопубликованные правки' : 'Все правки меню уже на кассах'}">${dirty ? pubDot : ''}Опубликовать</button>` : '';
+  return `<div class="card mbar"><div class="mb-top">${seg}${acts}${info}${pub}</div>${kinfo}</div>`;
 }
 function pMenu() {
   const c = menuCtx(), m = c.m, SUB = { day: mDay, combo: mCombo, keys: () => ['', ''] /* вместо страницы открывается окно, см. hkWin */ };
@@ -1196,7 +1198,7 @@ function hkWin() {
   }
   const k = hkFit(), dirty = hkDirty(), below = path.length < HK_DEPTH;
   return `<div class="hkwin-veil"><div class="hkwin" style="transform:scale(${k})" role="dialog" aria-label="Горячие клавиши">
-    <header class="hk-top"><div class="tl-l">${ed ? `<button class="hkb gh ic" data-act="hk-undo" data-tip="Отменить" aria-label="Отменить" ${dirty ? '' : 'disabled'}>${ico('undo')}</button><button class="hkb gh ic" data-act="hk-redo" data-tip="Вернуть" aria-label="Вернуть" ${S.hkd && S.hkd.redo.length ? '' : 'disabled'}>${ico('undo', 'flip')}</button><button class="hkb gh ${sel ? 'on' : ''}" data-act="hk-sel">Выбрать</button><button class="hkb pri" data-act="hk-commit" ${dirty ? '' : 'disabled'}>Сохранить</button>` : `<span class="sub">Только просмотр. Правки вам не разрешены</span>`}</div><h2>Настройка горячих клавиш</h2><div class="tl-r"><button class="hkb bad" data-act="hk-exit">Выйти</button></div></header>
+    <header class="hk-top"><div class="tl-l">${ed ? `<button class="hkb gh ic" data-act="hk-undo" data-tip="Отменить" aria-label="Отменить" ${dirty ? '' : 'disabled'}>${ico('undo')}</button><button class="hkb gh ic" data-act="hk-redo" data-tip="Вернуть" aria-label="Вернуть" ${S.hkd && S.hkd.redo.length ? '' : 'disabled'}>${ico('undo', 'flip')}</button><button class="hkb gh ${sel ? 'on' : ''}" data-act="hk-sel">Выбрать</button><button class="hkb pri" data-act="hk-commit" ${dirty ? '' : 'disabled'}>Сохранить</button>` : `<span class="sub">Только просмотр. Правки вам не разрешены</span>`}</div><h2>Настройка горячих клавиш</h2><div class="tl-r">${ed ? `<button class="hkb pubb" data-act="pub-hk" ${pubDirty(hkCtx().m, 'hk') || dirty ? '' : 'disabled'}>${pubDirty(hkCtx().m, 'hk') || dirty ? pubDot : ''}Опубликовать</button>` : ''}<button class="hkb bad" data-act="hk-exit">Выйти</button></div></header>
     <div class="hk-body"><aside class="hk-tree" aria-label="Структура кнопок"><div class="tl">${tree}</div></aside>
       <main class="hk-main"><div class="hk-head"><div class="hk-bar"><button class="mode-btn" data-act="hk-modes" aria-haspopup="dialog"><span class="mn">${cur ? esc(cur.name) : 'Нет режимов'}</span>${ico('chev')}</button>
         ${ed ? `<button class="hkb" data-act="hk-fromcat" ${below ? '' : 'disabled'}>${ico('magic')}Собрать из групп</button><button class="hkb" data-act="hk-grp-add" ${below ? '' : 'disabled'}>${ico('folder-plus')}Добавить группу</button><button class="hkb pri" data-act="hk-pick" ${node ? '' : 'disabled'}>${ico('plus')}Добавить товары</button>` : ''}</div>
@@ -1724,6 +1726,13 @@ function pJournal() {
 
 /* ---------- окна ---------- */
 let mSave = null;
+let HK_GO = null;
+/* Публикация: запоминаем отпечаток опубликованного; отправку на кассы делает сервер (в демо её нет) */
+function pubDo(m, part) {
+  if (!m || !pubDirty(m, part)) return;
+  D.pub[m.id][part] = pubNow(m, part);
+  logAct(`${part === 'hk' ? 'Горячие клавиши' : 'Меню'} «${m.name}»: опубликовано на кассы`, mScope(m), S.org); toast('Опубликовано: кассы получат обновление'); save();
+}
 function openModal({ title, body, save, label = 'Сохранить', sheet = false, danger = false, always = false, cancel = 'Отмена', sub = '', cls = '', foot = '' }) {
   if (RO() && !always) save = null; /* только просмотр: окно без кнопки «Сохранить» */
   mSave = save;
@@ -1826,13 +1835,13 @@ const A = {
   /* меню */
   'menu-new'() {
     const n = D.menus.filter(m => m.org === S.org).length + 1;
-    askName('Новое меню', 'Меню №' + n, v => { const m = { id: uid('m'), org: S.org, name: v, nodes: [] }; D.menus.push(m); S.menu = m.id; S.hkMode = null; S.hkPath = []; logAct(`Создано меню «${v}»`, S.org, S.org); });
+    askName('Новое меню', 'Меню №' + n, v => { const m = { id: uid('m'), org: S.org, name: v, nodes: [] }; D.menus.push(m); D.pub[m.id] = {}; S.menu = m.id; S.hkMode = null; S.hkPath = []; logAct(`Создано меню «${v}»`, S.org, S.org); });
   },
   'menu-ren'() { const m = menuCtx().m; askName('Название меню', m.name, v => { logAct(`Меню «${m.name}» переименовано в «${v}»`, mScope(m), S.org); m.name = v; }); },
   'menu-copy'() {
     const m = menuCtx().m;
     askName('Копия меню', m.name + ' (копия)', v => {
-      const c = { id: uid('m'), org: m.org, name: v, nodes: [] }; D.menus.push(c);
+      const c = { id: uid('m'), org: m.org, name: v, nodes: [] }; D.menus.push(c); D.pub[c.id] = {};
       D.items.filter(i => i.menu === m.id).forEach(i => D.items.push({ ...i, id: uid('i'), menu: c.id }));
       combosFor(m.id).forEach(x => D.combos.push({ ...x, id: uid('cb'), menu: c.id, groups: x.groups.map(g => ({ ...g, id: uid('g'), cats: [...g.cats] })) }));
       hkFor(m.id).forEach(x => D.hk.push({ ...x, id: uid('hk'), menu: c.id, groups: hkClone(x.groups, true) }));
@@ -2139,8 +2148,13 @@ const A = {
   'hk-exit'() {
     const go = () => { S.mtab = S.mtabPrev && S.mtabPrev !== 'keys' ? S.mtabPrev : 'day'; S.hkd = null; S.hkPath = []; S.hkPop = null; S.hkSel = null; };
     if (hkDirty()) openModal({ title: 'Выйти без сохранения?', label: 'Выйти', danger: true, body: '<p class="muted">Всё, что вы изменили с последнего сохранения, пропадёт. Данные останутся такими, какими были.</p>', save: go });
+    else if (pubDirty(hkCtx().m, 'hk')) { HK_GO = go; openModal({ title: 'Сохранено, но не опубликовано', body: '<p class="muted">Раскладка горячих клавиш сохранена на сайте, но кассы её ещё не получили. Опубликовать сейчас или выйти и опубликовать позже?</p>', foot: '<button class="btn" data-act="hk-leave" type="button">Выйти</button><button class="btn p" data-act="hk-pub-exit" type="button">Опубликовать и выйти</button>' }); }
     else { go(); render(); }
   },
+  'hk-leave'() { closeModal(); if (HK_GO) HK_GO(); render(); },
+  'hk-pub-exit'() { const m = hkCtx().m; pubDo(m, 'hk'); closeModal(); if (HK_GO) HK_GO(); render(); },
+  'pub-menu'() { pubDo(menuCtx().m, 'menu'); render(); },
+  'pub-hk'() { const m = hkCtx().m; if (hkDirty()) { toast('Сначала нажмите «Сохранить», потом «Опубликовать»'); return; } pubDo(m, 'hk'); render(); },
   'hk-commit'() {
     const { m, cur } = hkCtx(), d = S.hkd; if (!d || !d.undo.length) return;
     let g = 0, n = 0; hkWalk(d.groups, x => { g++; n += x.items.length; });

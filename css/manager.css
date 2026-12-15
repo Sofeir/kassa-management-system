@@ -977,3 +977,8 @@ td:has(>.tl),.tn.tl-row{position:relative}
 .tl.s{bottom:0}
 /* выбранная строка дерева: линии не заходят на зелёную плашку */
 .tn.tl-row.on .tl.h{width:1.75px}.tn.tl-row.on .tl.s{display:none}
+.prh{border:1px solid var(--line);border-radius:var(--r-md);overflow:hidden}
+.prr{display:grid;grid-template-columns:1.2fr 1fr 1.5fr .8fr 1.4fr;gap:10px;align-items:center;padding:9px 12px;border-bottom:1px solid var(--line);font-size:13px}
+.prr:last-child{border-bottom:0}
+.prr.h{background:var(--card);color:var(--tx-3);font-size:12px;font-weight:600;text-transform:uppercase;letter-spacing:.05em}
+.prr .num{text-align:right}

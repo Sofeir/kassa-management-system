@@ -306,6 +306,22 @@ function initDict(d) {
     if (!c.tech) c.tech = { comp: '', desc: '' };
     if (!c.prices) c.prices = {};
   });
+  // цены лежат в отдельной таблице d.prices: организация, вид цен, позиция, с какого момента, цена, документ. Старые цены переносим один раз
+  if (!d.prices) {
+    d.prices = []; const rid = () => 'pr' + Math.random().toString(36).slice(2, 8), T0 = '2000-01-01T00:00';
+    const add = (org, pt, cat, at, price, doc) => d.prices.push({ id: rid(), org, pt, cat, at, price, doc: doc || null });
+    d.cat.forEach(c => {
+      const b = d.ptypes.find(p => p.org === c.org && p.base);
+      if (b && c.price != null && c.price !== '') add(c.org, b.id, c.id, T0, +c.price);
+      Object.entries(c.prices || {}).forEach(([pt, v]) => { if (v != null && v !== '' && d.ptypes.some(p => p.id === pt)) add(c.org, pt, c.id, T0, +v); });
+    });
+    const seen = new Set();
+    (d.resched || []).filter(r => r.done && r.rows).sort((a, b) => a.at.localeCompare(b.at)).forEach(r => r.rows.forEach(w => {
+      const k = w.cat + '|' + r.pt, st = d.prices.find(x => x.cat === w.cat && x.pt === r.pt && x.at === T0);
+      if (!seen.has(k)) { seen.add(k); if (st) st.price = w.old; }
+      add(r.org, r.pt, w.cat, r.at, w.to, r.id);
+    }));
+  }
   // код позиции для кассы: число, одно на всё предприятие; старым позициям раздаём по порядку
   let n = d.cat.reduce((m, c) => Math.max(m, +c.code || 0), 0);
   d.cat.forEach(c => { if (!(+c.code > 0)) c.code = ++n; });
@@ -390,9 +406,19 @@ const ptById = id => D.ptypes.find(p => p.id === id);
 const ptRound = (v, p) => { const st = (p && p.round) || 0.01, k = v / st; return Math.round((p && p.rmode === 'up' ? Math.ceil(k - 1e-9) : Math.round(k)) * st * 100) / 100; };
 const ptRoundTxt = p => `до ${((p && p.round) || 0.01).toLocaleString('ru-RU')} ₽, ${p && p.rmode === 'up' ? 'вверх' : 'арифм.'}`;
 const menuPt = m => (m && ptById(m.pt)) || ptBase(m ? m.org : S.org);
-const catPrice = (c, pt) => { const v = c && pt && c.prices ? c.prices[pt] : null; return v != null && v !== '' ? v : c ? ptRound(c.price, ptById(pt)) : 0; };
+/* таблица цен D.prices: { org, pt (вид цен), cat (позиция), at (с какого момента), price, doc (переоценка или null) }. Цена на момент — последняя запись не позже него */
+const PRICE_START = '2000-01-01T00:00';
+const priceRec = (cat, pt, at, skip) => { let b = null; for (const r of D.prices) if (r.cat === cat && r.pt === pt && r.at <= at && r.doc !== skip && (!b || r.at >= b.at)) b = r; return b; };
+/* у вида нет записи по позиции — берём цену основного вида с округлением этого вида */
+const catPrice = (c, pt, at = nowLocal(), skip) => {
+  if (!c) return 0;
+  const p = ptById(pt) || ptBase(c.org); if (!p) return 0;
+  const r = priceRec(c.id, p.id, at, skip); if (r) return p.base ? ptRound(r.price, p) : r.price;
+  const b = p.base ? null : ptBase(p.org), rb = b && priceRec(c.id, b.id, at, skip);
+  return rb ? ptRound(rb.price, p) : 0;
+};
 /* у вида цен ещё нет своих цен (не было переоценки) — показываем цены основного вида с его округлением */
-const ptNoOwn = p => !!p && !p.base && !D.cat.some(c => c.org === p.org && c.prices && c.prices[p.id] != null);
+const ptNoOwn = p => !!p && !p.base && !D.prices.some(x => x.pt === p.id);
 const ptNoOwnTag = p => ptNoOwn(p) ? `<span class="tag n" data-tip="Своих цен у вида пока нет: показаны цены вида «${esc((ptBase(p.org) || {}).name || '')}». Задайте цены переоценкой">как «${esc((ptBase(p.org) || {}).name || '')}»</span>` : '';
 /* цена позиции меню = цена вида цен меню × коэффициент; своей цены у позиции меню нет (старое it.price не читаем) */
 const itemPrice = it => Math.round(catPrice(catById(it.cat), (menuPt(D.menus.find(m => m.id === it.menu)) || {}).id) * (it.coef || 1) * 100) / 100;
@@ -577,7 +603,7 @@ function salesFor(scope, period, sel = []) {
   const org = (isOrg(scope) ? scope : nodeById(scope).org);
   const top = D.cat.filter(c => c.org === org && c.type === 'dish' && !c.archived && D.items.some(i => i.cat === c.id)).map(c => {
     const qty = Math.round(tot.checks * (.03 + rng(c.id + scope)() * .16));
-    return { name: c.name, qty, sum: qty * c.price };
+    return { name: c.name, qty, sum: qty * catPrice(c, (ptBase(c.org) || {}).id) };
   }).sort((a, b) => b.qty - a.qty).slice(0, 8);
   return { tot, rows, top, levelLabel: multi ? 'Выбранные места' : n && n.type === 'kassa' ? 'Дни' : { org: 'Подразделения', unit: 'Столовые', hall: 'Кассы' }[typeOf(scope)], avg: tot.checks ? Math.round(tot.sum / tot.checks) : 0, kassas: ks.length };
 }

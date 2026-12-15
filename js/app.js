@@ -199,26 +199,24 @@ const nowLocal = () => new Date(Date.now() - new Date().getTimezoneOffset() * 6e
 const rsNew = (c, r, base = catPrice(c, r.pt)) => { const v = r.mode === 'pct' ? base * (1 + r.value / 100) : r.mode === 'man' ? num((r.vals || {})[c.id]) : r.value; return Math.max(0, r.round ? Math.round(v) : r.mode === 'man' ? Math.round(v * 100) / 100 : ptRound(v, ptById(r.pt) || ptBase(r.org || S.org))); };
 const rsManOk = (r, id) => { const v = (r.vals || {})[id]; return v != null && String(v).trim() !== '' && num(v) >= 0; };
 /* старая цена = действующая на дату переоценки: текущая плюс ещё не проведённые переоценки этого вида цен с более ранней датой */
-const rsOld = (c, pt, at, self) => D.resched.filter(x => !x.done && !x.draft && x !== self && x.pt === pt && x.at < at && x.cats.includes(c.id)).sort((a, b) => a.at.localeCompare(b.at)).reduce((p, x) => rsNew(c, x, p), catPrice(c, pt));
+const rsOld = (c, pt, at, self) => catPrice(c, pt, at, self && self.id);
 const rsDd = r => r.dd || (r.made || r.at).slice(0, 10);
 const rsAt = at => { const [d, t] = at.split('T'); return dmy(d) + ' ' + t; };
 const rsWhat = r => r.mode === 'pct' ? `${r.value > 0 ? '+' : ''}${r.value}%` : r.mode === 'man' ? 'цены вручную' : `цена ${rub(r.value)}`;
 const rsNo = () => Math.max(0, ...D.resched.filter(r => r.org === S.org).map(r => r.no || 0)) + 1;
 const rsGood = (mode, raw) => { if (mode === 'man') return true; const v = num(raw); return String(raw).trim() !== '' && Number.isFinite(v) && (mode === 'set' ? v >= 0 : v > -100); };
 let RS_KEEP = false; /* после выбора позиции не прыгать наверх: render() вернёт прокрутку */
-/* Записывает новые цены в вид цен и запоминает, что было и что стало. Меню этого вида цен сразу продают по новым ценам. */
-function runResched(r) {
+/* Проведение: цены документа записываются в таблицу цен D.prices с датой начала действия. Меню и каталог берут цену из таблицы на нужный момент. Повторное проведение сначала стирает прежние записи документа. */
+function postResched(r) {
   const cs = r.cats.map(catById).filter(Boolean);
-  const pt = ptById(r.pt);
-  r.rows = cs.map(c => ({ cat: c.id, name: c.name, old: catPrice(c, r.pt), to: rsNew(c, r) }));
-  cs.forEach((c, i) => { if (!pt || pt.base) c.price = r.rows[i].to; else c.prices[pt.id] = r.rows[i].to; });
-  r.done = true; r.doneAt = nowLocal();
-  logAct(`Переоценка №${r.no || ''} проведена: ${rsWhat(r)}, позиций ${cs.length}`, r.org, r.org);
-  save();
+  D.prices = D.prices.filter(x => x.doc !== r.id);
+  r.rows = cs.map(c => { const old = catPrice(c, r.pt, r.at, r.id); return { cat: c.id, name: c.name, old, to: rsNew(c, r, old) }; });
+  r.rows.forEach(w => D.prices.push({ id: uid('pr'), org: r.org, pt: r.pt, cat: w.cat, at: r.at, price: w.to, doc: r.id }));
 }
+/* срок документа наступил: цены в таблице уже лежат, здесь только отмечаем документ проведённым */
 function dueResched() {
-  const cur = nowLocal(), due = D.resched.filter(r => !r.done && !r.draft && r.at <= cur).sort((a, b) => a.at.localeCompare(b.at));
-  if (due.length) { due.forEach(runResched); render(); }
+  const cur = nowLocal(), due = D.resched.filter(r => !r.done && !r.draft && r.at <= cur);
+  if (due.length) { due.forEach(r => { r.done = true; r.doneAt = cur; logAct(`Переоценка №${r.no || ''} вступила в силу: ${rsWhat(r)}, позиций ${(r.rows || []).length}`, r.org, r.org); }); save(); render(); }
 }
 const rsList = () => D.resched.filter(r => r.org === S.org).sort((a, b) => (a.done - b.done) || (a.done ? b.at.localeCompare(a.at) : a.at.localeCompare(b.at)));
 function pResched() {
@@ -257,12 +255,12 @@ function rsEditor() {
     <div class="rsfoot"><span class="muted">${!cs.length ? 'Добавьте позиции.' : !ok ? 'Укажите, на сколько менять цену.' : `Позиций: ${cs.length}. Цены «${esc(ptD.name)}» поменяются ${later ? 'с ' + esc(rsAt(at)) : 'сразу'}.`}</span><span class="grow"></span><button class="btn" data-act="rs-back">Отмена</button><button class="btn" data-act="rs-save" data-tip="Записать документ, не меняя цен. Цены не поменяются, пока документ не проведён.">Сохранить</button><button class="btn p" data-act="rs-post" data-tip="${later ? 'Цены поменяются в назначенный момент' : 'Цены поменяются сразу'}">${later ? 'Провести с ' + esc(rsAt(at)) : 'Провести'}</button></div>`;
 }
 function rsView(r) {
-  const rows = r.done ? (r.rows || []) : r.cats.map(catById).filter(Boolean).map(c => { const old = rsOld(c, r.pt, r.at, r); return { cat: c.id, name: c.name, old, to: rsNew(c, r, old) }; });
+  const rows = r.rows && !r.draft ? r.rows : r.cats.map(catById).filter(Boolean).map(c => { const old = rsOld(c, r.pt, r.at, r); return { cat: c.id, name: c.name, old, to: rsNew(c, r, old) }; });
   const list = rows.length ? rsHead() + rows.map(x => `<div class="rsrow"><span class="rsn"><b>${esc(x.name)}</b></span><span class="num rso">${rub(x.old)}</span><span class="num rsw"><b>${rub(x.to)}</b></span></div>`).join('') : '';
   return `<div class="card rsset"><div class="rshead"><b>Переоценка №${r.no || ''}</b>${rsTag(r)}</div>
       <dl class="spec"><dt>Дата документа</dt><dd>${esc(dmy(rsDd(r)))}</dd><dt>Вид цен</dt><dd>${esc((ptById(r.pt) || ptBase(r.org) || {}).name || '')}</dd><dt>Что поменять</dt><dd>${esc(rsWhat(r))}${r.round ? ', с округлением до рубля' : r.mode === 'man' ? '' : ', округление ' + esc(ptRoundTxt(ptById(r.pt) || ptBase(r.org)))}</dd><dt>Цены действуют с</dt><dd>${esc(rsAt(r.at))}</dd>${r.done ? `<dt>Проведена</dt><dd>${esc(rsAt(r.doneAt))}</dd>` : ''}<dt>Позиций</dt><dd>${rows.length}</dd>${r.by ? `<dt>Создал</dt><dd>${esc(r.by)}</dd>` : ''}<dt>Комментарий</dt><dd>${r.cm ? esc(r.cm) : '<span class="muted">—</span>'}</dd></dl>
       <div><button class="btn" data-act="rs-copy" data-id="${r.id}">${ico('copy-plus')}Добавить копированием</button></div></div>
-    <div class="muted sm" style="margin:0 2px 8px">${r.done ? 'Цена до и после, как было при проведении.' : 'Старая цена — та, что будет действовать к дате переоценки.'}</div>
+    <div class="muted sm" style="margin:0 2px 8px">${r.rows && !r.draft ? 'Цена до и после, как было при проведении.' : 'Старая цена — та, что будет действовать к дате переоценки.'}</div>
     <div class="card flush rslist">${list || '<div class="empty">Позиций нет.</div>'}</div>`;
 }
 /* post: провести (сразу или с назначенной даты); иначе только записать черновик — цены не меняются */
@@ -283,9 +281,10 @@ function saveResched(post) {
   const vals = d.mode === 'man' ? Object.fromEntries(cats.filter(id => rsManOk(d, id)).map(id => [id, num(d.vals[id])])) : undefined;
   const r = Object.assign(old || { id: uid('rs'), org: S.org, done: false, by: ME, made: nowLocal() }, { no, dd: d.dd, pt: (ptById(d.pt) || ptBase(S.org)).id, cats, mode: d.mode, value: rsGood(d.mode, d.value) ? num(d.value) : 0, vals, cm: (d.cm || '').trim(), at: post && !later ? nowLocal() : at, draft: !post });
   if (!old) D.resched.push(r);
-  if (!post) { logAct(`Переоценка №${no} записана (черновик)`, S.org, S.org); toast('Сохранено. Цены не поменяются, пока документ не проведён.'); d.id = r.id; save(); render(); return; }
+  if (!post) { D.prices = D.prices.filter(x => x.doc !== r.id); delete r.rows; logAct(`Переоценка №${no} записана (черновик)`, S.org, S.org); toast('Сохранено. Цены не поменяются, пока документ не проведён.'); d.id = r.id; save(); render(); return; }
+  postResched(r);
   if (later) { logAct(`Проведена переоценка №${no}: цены поменяются ${rsAt(r.at)}, позиций ${cats.length}`, S.org, S.org); toast('Проведено. Цены поменяются ' + rsAt(r.at)); S.rsv = null; }
-  else { runResched(r); S.rsv = r.id; }
+  else { r.done = true; r.doneAt = nowLocal(); logAct(`Переоценка №${no} проведена: ${rsWhat(r)}, позиций ${cats.length}`, S.org, S.org); S.rsv = r.id; }
   S.rsd = null; save(); render();
 }
 /* ---------- Справочники: каталог, переоценка, единицы, НДС, фасовка, категории ---------- */
@@ -568,9 +567,19 @@ const phRows = () => PH.length ? PH.map((p, i) => `<div class="phr"><span class=
   <label class="chk"><input type="radio" name="ph-main" data-phm="${i}" ${p.main ? 'checked' : ''}><span>Основное</span></label>
   <button type="button" class="tb r" data-act="ph-del" data-i="${i}" data-tip="Убрать фото" aria-label="Убрать фото">${ico('trash')}</button></div>`).join('') : `<div class="muted">Фото нет.</div>`;
 const phDraw = () => { const l = $('#phl'); if (l) l.innerHTML = phRows(); };
+/* история цен позиции: все записи таблицы цен — организация, вид цен, с какого момента, цена, документ */
+function priceHist(c) {
+  const now = nowLocal(), recs = D.prices.map((r, i) => [r, i]).filter(([r]) => r.cat === c.id).sort((x, y) => y[0].at.localeCompare(x[0].at) || y[1] - x[1]).map(x => x[0]);
+  if (!recs.length) return '<div class="muted">Цен пока нет.</div>';
+  const org = id => (D.orgs.find(o => o.id === id) || {}).name || '', pt = id => (ptById(id) || {}).name || '—';
+  const cur = new Set(D.ptypes.map(p => (priceRec(c.id, p.id, now) || {}).id).filter(Boolean));
+  const doc = r => { const d = r.doc && D.resched.find(x => x.id === r.doc); return d ? `<button type="button" class="btn sm" data-act="price-doc" data-id="${d.id}">Переоценка №${esc(d.no || '')}</button>` : `<span class="muted">${r.at === PRICE_START ? 'Начальная цена' : 'Правка карточки'}</span>`; };
+  return `<div class="prh"><div class="prr h"><span>Организация</span><span>Вид цен</span><span>Действует с</span><span class="num">Цена</span><span>Документ</span></div>${recs.map(r => `<div class="prr"><span>${esc(org(r.org))}</span><span>${esc(pt(r.pt))}</span><span>${r.at === PRICE_START ? 'с начала' : esc(rsAt(r.at))}${r.at > now ? ' <span class="tag w">ждёт даты</span>' : cur.has(r.id) ? ' <span class="tag n">действует</span>' : ''}</span><span class="num"><b>${rub(r.price)}</b></span><span>${doc(r)}</span></div>`).join('')}</div>`;
+}
 function catForm(c, isNew) {
   PH = c.photos && c.photos.length ? c.photos.map(p => ({ ...p })) : c.photo ? [{ src: c.photo, main: 1 }] : [];
-  const tabs = FTABS.concat(isNew ? [] : [['used', 'Где используется']]), n = c.nutr || {}, t = c.tech || {};
+  const tabs = FTABS.concat(isNew ? [] : [['used', 'Где используется'], ['phist', 'История цен']]), n = c.nutr || {}, t = c.tech || {};
+  const bp = ptBase(S.org), pv = c.id ? catPrice(c, bp.id) : c.price, ownP = p => { const r = c.id && priceRec(c.id, p.id, nowLocal()); return r ? r.price : ''; };
   const packs = D.packs.filter(p => p.org === S.org);
   const nf = (k, l, u) => `<div class="field"><label for="f-n${k}">${l}, ${u}</label><input class="input" id="f-n${k}" name="n${k}" inputmode="decimal" placeholder="0" value="${n[k] ?? ''}"></div>`;
   return `<div class="tabs ftabs" role="tablist">${tabs.map(([id, l], i) => `<button type="button" class="tab ${i ? '' : 'on'}" role="tab" data-act="ftab" data-id="${id}">${l}</button>`).join('')}</div>
@@ -583,8 +592,8 @@ function catForm(c, isNew) {
       <div class="frow"><div class="field"><label for="f-unit">Единица</label><select class="input" id="f-unit" name="unit">${D.units.map(u => `<option ${u === c.unit ? 'selected' : ''}>${esc(u)}</option>`).join('')}</select></div>
         <div class="field"><label for="f-pack">Фасовка</label><select class="input" id="f-pack" name="pack"><option value="">Без фасовки</option>${packs.map(p => `<option value="${p.id}" ${p.id === c.pack ? 'selected' : ''}>${esc(p.name)}</option>`).join('')}</select><span class="hint">Если выбрана фасовка, единица берётся из неё.</span></div></div>
       <div class="frow"><div class="field"><label for="f-vat">НДС</label><select class="input" id="f-vat" name="vat">${D.vats.map(u => `<option ${u === c.vat ? 'selected' : ''}>${esc(u)}</option>`).join('')}</select></div>
-        <div class="field"><label for="f-price">${ptsOf(S.org).length > 1 ? `Цена «${esc(ptBase(S.org).name)}», ₽` : 'Цена за единицу, ₽'}</label><input class="input" id="f-price" name="price" inputmode="decimal" value="${c.price === '' ? '' : c.price}"></div></div>
-      ${ptsOf(S.org).filter(p => !p.base).length ? `<div class="frow ptp">${ptsOf(S.org).filter(p => !p.base).map(p => `<div class="field"><label for="f-pt${p.id}">Цена «${esc(p.name)}», ₽</label><input class="input" id="f-pt${p.id}" name="pt_${p.id}" inputmode="decimal" placeholder="Как основная" value="${c.prices && c.prices[p.id] != null ? c.prices[p.id] : ''}"></div>`).join('')}</div>` : ''}
+        <div class="field"><label for="f-price">${ptsOf(S.org).length > 1 ? `Цена «${esc(ptBase(S.org).name)}», ₽` : 'Цена за единицу, ₽'}</label><input class="input" id="f-price" name="price" inputmode="decimal" value="${pv === '' ? '' : pv}"></div></div>
+      ${ptsOf(S.org).filter(p => !p.base).length ? `<div class="frow ptp">${ptsOf(S.org).filter(p => !p.base).map(p => `<div class="field"><label for="f-pt${p.id}">Цена «${esc(p.name)}», ₽</label><input class="input" id="f-pt${p.id}" name="pt_${p.id}" inputmode="decimal" placeholder="Как основная" value="${ownP(p)}"></div>`).join('')}</div>` : ''}
       ${isNew ? '' : c.archived ? `<button type="button" class="btn" data-act="cat-restore" data-id="${c.id}">${ico('undo')}Вернуть из архива</button>` : `<button type="button" class="btn bad" data-act="cat-del" data-id="${c.id}">${ico('trash')}Удалить или убрать в архив</button>`}
     </div>
     <div class="fpane" data-p="bc">
@@ -606,7 +615,7 @@ function catForm(c, isNew) {
       <input type="file" accept="image/*" multiple id="f-file" class="vh" data-photo aria-label="Добавить фото">
       <div class="photo-b"><label class="btn" for="f-file">${ico('plus')}Добавить фото</label><span class="hint">JPG или PNG, можно несколько сразу. Основное фото показывается в списке и на кнопке блюда на кассе, остальные — в карточке блюда.</span></div>
     </div>
-    ${isNew ? '' : `<div class="fpane" data-p="used">${usedBlock(c)}</div>`}`;
+    ${isNew ? '' : `<div class="fpane" data-p="used">${usedBlock(c)}</div><div class="fpane" data-p="phist">${priceHist(c)}</div>`}`;
 }
 /* удалить позицию каталога: окно посередине с вариантами, по нажатию всё делается само.
    В архив можно всегда: старые чеки и документы ссылаются на позицию. Удалить насовсем — только то, что не продавалось (c.hist).
@@ -650,9 +659,13 @@ function saveCat(fd, c) {
   const prices = {};
   for (const p of ptsOf(S.org).filter(x => !x.base)) { const raw = String(fd.get('pt_' + p.id) ?? '').trim(); if (raw === '') continue; const v = num(raw); if (!(v >= 0)) { showPane('main'); toast(`Цена «${p.name}»: введите число`); return false; } prices[p.id] = v; }
   const pk = D.packs.find(p => p.id === fd.get('pack'));
-  const data = { prices, code, name, print: String(fd.get('print')).trim(), type: fd.get('type'), group: fd.get('group') || '', unit: pk ? pk.unit : fd.get('unit'), pack: pk ? pk.id : '', vat: fd.get('vat'), price, barcodes: bcs, photos: PH.map(p => ({ ...p })), photo: (PH.find(p => p.main) || PH[0] || {}).src || '', nutr, tech: { comp: String(fd.get('comp')).trim(), desc: String(fd.get('desc')).trim() } };
-  if (c) { Object.assign(c, data); logAct(`Изменена позиция каталога «${name}»`, S.org, S.org); }
-  else { D.cat.push({ id: uid('c'), org: S.org, archived: false, hist: false, ...data }); logAct(`В каталог добавлено «${name}»`, S.org, S.org); }
+  const data = { code, name, print: String(fd.get('print')).trim(), type: fd.get('type'), group: fd.get('group') || '', unit: pk ? pk.unit : fd.get('unit'), pack: pk ? pk.id : '', vat: fd.get('vat'), barcodes: bcs, photos: PH.map(p => ({ ...p })), photo: (PH.find(p => p.main) || PH[0] || {}).src || '', nutr, tech: { comp: String(fd.get('comp')).trim(), desc: String(fd.get('desc')).trim() } };
+  const cc = c || { id: uid('c'), org: S.org, archived: false, hist: false };
+  Object.assign(cc, data);
+  if (c) logAct(`Изменена позиция каталога «${name}»`, S.org, S.org); else { D.cat.push(cc); logAct(`В каталог добавлено «${name}»`, S.org, S.org); }
+  /* цена из карточки тоже идёт в таблицу цен (у новой позиции — с начала, у старой — с этого момента) */
+  const when = c ? nowLocal() : PRICE_START, put = (pt, v) => { const cur = priceRec(cc.id, pt, nowLocal()); if (!cur || cur.price !== v) D.prices.push({ id: uid('pr'), org: S.org, pt, cat: cc.id, at: when, price: v, doc: null }); };
+  put(ptBase(S.org).id, price); Object.entries(prices).forEach(([pt, v]) => put(pt, v));
 }
 
 
@@ -773,7 +786,7 @@ const delDone = (tbl, msg) => { if (S.sel && S.sel.tbl === tbl) S.sel = null; DE
 
 /* виды цен: розничная, для сотрудников, для другой столовой. Меню берёт цены своего вида */
 const ptMenus = p => D.menus.filter(m => m.org === p.org && menuPt(m) === p);
-const ptSet = p => (p.base ? 0 : D.cat.filter(c => c.org === p.org && c.prices && c.prices[p.id] != null).length);
+const ptSet = p => (p.base ? 0 : new Set(D.prices.filter(x => x.pt === p.id).map(x => x.cat)).size);
 function cPtypes() {
   const rows = ptsOf(S.org);
   return ['', `<div class="note">${ico('info')}<span>Вид цен — набор цен для группы меню: розничная, для сотрудников, для другой столовой. У каждого меню выбирается вид цен, и все меню одного вида продают по одним ценам. Основной вид — цена из карточки каталога. Цены других видов задаются в карточке позиции и переоценкой; если не задана, берётся основная.</span></div>` + gridCard('ptypes', rows, stdBar('pt', rows.length, 1), 'pt-edit', 'Видов цен пока нет.')];
@@ -791,7 +804,7 @@ function savePt(fd, p, from) {
   if (p) { Object.assign(p, { name, note, round, rmode, vat }); logAct(`Изменён вид цен «${name}»`, S.org, S.org); return; }
   const n = { id: uid('pt'), org: S.org, name, note, round, rmode, vat };
   D.ptypes.push(n);
-  if (from) D.cat.forEach(c => { if (c.org === S.org && (from.base || (c.prices && c.prices[from.id] != null))) c.prices[n.id] = catPrice(c, from.id); });
+  if (from) D.cat.forEach(c => { if (c.org === S.org && (from.base || priceRec(c.id, from.id, nowLocal()))) D.prices.push({ id: uid('pr'), org: S.org, pt: n.id, cat: c.id, at: nowLocal(), price: catPrice(c, from.id), doc: null }); });
   logAct(`Добавлен вид цен «${name}»${from ? ` (копия «${from.name}»)` : ''}`, S.org, S.org);
 }
 
@@ -1949,9 +1962,10 @@ const A = {
   /* копия выбранной позиции: открывается форма новой позиции с теми же полями; штрихкоды и фото не копируем (штрихкод должен быть уникальным) */
   'cat-copy'() {
     const c = catById(selOf('cat')[0]); if (!c) return;
-    openModal({ title: 'Новая позиция (копия)', sheet: true, body: catForm({ code: nextCode(), name: c.name + ' (копия)', print: c.print, type: c.type, group: c.group, unit: c.unit, pack: c.pack, vat: c.vat, price: c.price, barcodes: [], photo: '', nutr: { ...c.nutr }, tech: { ...c.tech } }, true), save: fd => saveCat(fd, null) });
+    openModal({ title: 'Новая позиция (копия)', sheet: true, body: catForm({ code: nextCode(), name: c.name + ' (копия)', print: c.print, type: c.type, group: c.group, unit: c.unit, pack: c.pack, vat: c.vat, price: catPrice(c, (ptBase(c.org) || {}).id), barcodes: [], photo: '', nutr: { ...c.nutr }, tech: { ...c.tech } }, true), save: fd => saveCat(fd, null) });
   },
   'cat-restore'(el) { const c = catById(el.dataset.id); c.archived = false; logAct(`Позиция «${c.name}» возвращена из архива`, S.org, S.org); closeModal(); save(); render(); },
+  'price-doc'(el) { const r = D.resched.find(x => x.id === el.dataset.id); if (!r) return; closeModal(); S.page = 'docs'; S.dview = 'resched'; S.rsv = null; S.rsd = null; if (r.done) S.rsv = r.id; else S.rsd = rsLoad(r); render(); },
   'cat-goto'(el) { closeModal(); S.page = 'company'; S.ctab = 'menu'; S.mtab = 'day'; S.node = null; S.menu = el.dataset.id; render(); },
   'cat-csv'() { xlsxOut('Каталог ' + new Date().toLocaleDateString('ru-RU'), 'cat', catRows().rows); },
   /* таблицы: сортировка по заголовку, настройка колонок */
@@ -2038,7 +2052,7 @@ const A = {
       delOpt('del', 'trash', ms.length ? 'Заменить в меню и удалить' : 'Удалить', `${ms.length ? 'Меню перейдут на выбранный вид цен. ' : ''}Свои цены этого вида пропадут. Отменить нельзя.`, 1),
       () => {
         const to = ($('#f-to') || {}).value || base.id;
-        ms.forEach(m => { m.pt = to; }); D.cat.forEach(c => ids.forEach(id => { if (c.prices) delete c.prices[id]; }));
+        ms.forEach(m => { m.pt = to; }); D.prices = D.prices.filter(x => !ids.includes(x.pt));
         D.ptypes = D.ptypes.filter(p => !ids.includes(p.id)); logAct(`Удалены виды цен: ${ps.map(p => '«' + p.name + '»').join(', ')}`, S.org, S.org); delDone('ptypes', `Удалено: ${ps.length}`);
       });
   },
@@ -2084,8 +2098,8 @@ const A = {
   'rs-open'(el) { const r = D.resched.find(x => x.id === el.dataset.id); if (!r) return; if (r.done) S.rsv = r.id; else S.rsd = rsLoad(r); render(); },
   'rs-del'(el) {
     const r = D.resched.find(x => x.id === el.dataset.id); if (!r) return;
-    openModal({ title: 'Удалить переоценку №' + (r.no || '') + '?', label: 'Удалить документ', danger: true, body: '<p class="muted">Цены в справочнике не изменятся. Документ исчезнет из списка.</p>',
-      save: () => { D.resched = D.resched.filter(x => x !== r); if (S.rsv === r.id) S.rsv = null; if (S.rsd && S.rsd.id === r.id) S.rsd = null; logAct('Удалена переоценка №' + (r.no || '') + ' на ' + rsAt(r.at), S.org, S.org); } });
+    openModal({ title: 'Удалить переоценку №' + (r.no || '') + '?', label: 'Удалить документ', danger: true, body: `<p class="muted">${r.draft ? 'Цены не изменятся.' : 'Записанные документом цены, которые ещё не вступили в силу, исчезнут.'} Документ исчезнет из списка.</p>`,
+      save: () => { D.prices = D.prices.filter(x => x.doc !== r.id); D.resched = D.resched.filter(x => x !== r); if (S.rsv === r.id) S.rsv = null; if (S.rsd && S.rsd.id === r.id) S.rsd = null; logAct('Удалена переоценка №' + (r.no || '') + ' на ' + rsAt(r.at), S.org, S.org); } });
   },
   'rs-pick'(el) {
     const d = S.rsd, id = el.dataset.id, f = d.cats, a = f.indexOf(d.anchor), b = f.indexOf(id);
@@ -2532,6 +2546,7 @@ document.addEventListener('keydown', e => {
   if (e.key === 'Enter' && $('#mform') && e.target.matches('#mform input:not([type=checkbox])')) { e.preventDefault(); if (e.target.id === 'f-bcnew') A['bc-add'](); else submitModal(); }
 });
 
+D.resched.forEach(r => { if (!r.draft && !r.done && !D.prices.some(x => x.doc === r.id)) postResched(r); }); /* проведённые документы, у которых в таблице цен записей ещё нет */
 dueResched(); /* демо: сервера нет, поэтому сроки проверяет сама страница, при входе и раз в минуту */
 setInterval(dueResched, 60000);
 render();
